@@ -78,6 +78,7 @@ export default function AjustesScreen() {
     if (!k) return Alert.alert('Pega la clave primero', 'Cópiala completa desde OpenAI y pégala en el campo.');
     if (!k.startsWith('sk-')) return Alert.alert('Eso no parece una clave', 'Las claves de OpenAI empiezan por "sk-". Revisa que la copiaste completa.');
     await setApiKey(k);
+    await setSetting(db, 'ai_key_status', 'untested');
     setApiKeyText('');
     setHasKey(true);
     Alert.alert('Clave guardada', 'Quedó cifrada en el teléfono. Toca "Probar conexión" para verificarla.');
@@ -90,6 +91,7 @@ export default function AjustesScreen() {
     if (r.usage) await addSpend(db, model, r.usage);
     setAiUsd(await getSpentUsd(db));
     setTesting(false);
+    await setSetting(db, 'ai_key_status', r.ok ? 'ok' : 'error');
     Alert.alert(r.ok ? 'Funciona ✅' : 'No funcionó', r.message);
   };
 

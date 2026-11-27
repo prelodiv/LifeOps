@@ -12,6 +12,8 @@ import {
   AiError,
   callModel,
   DEFAULT_BUDGET_USD,
+  getApiKey,
+  testConnection,
   transcribe,
   type FunctionCall,
   type ModelTurn,
@@ -37,6 +39,20 @@ interface Pending {
 }
 
 const MAX_STEPS = 6;
+
+const KEY_UI = {
+  none: { text: 'Sin clave de OpenAI: el chat no puede responder', color: '#FFB547' },
+  untested: { text: 'Clave guardada · todavía sin probar', color: '#9C98CC' },
+  ok: { text: 'Conectado a OpenAI ✓', color: '#3DB4FF' },
+  error: { text: 'La clave no funcionó: revísala en Ajustes', color: '#E048FF' },
+} as const;
+
+/** Estado de la conexión con OpenAI: se muestra arriba del chat para que siempre se sepa si funciona. */
+async function loadKeyStatus(db: SQLiteDatabase): Promise<'none' | 'untested' | 'ok' | 'error'> {
+  if (!(await getApiKey())) return 'none';
+  const last = await getSetting(db, 'ai_key_status', 'untested');
+  return last === 'ok' || last === 'error' ? last : 'untested';
+}
 
 async function loadSpend(db: SQLiteDatabase) {
   const used = await getSpentUsd(db);
@@ -71,6 +87,23 @@ export default function AsistenteScreen() {
   // Gasto estimado de IA (se recarga al entrar y después de cada llamada).
   const { data: spendData, reload: refreshSpend } = useLoader(loadSpend);
   const spend = spendData ?? { used: 0, budget: DEFAULT_BUDGET_USD };
+  const { data: keyStatus, reload: reloadKey } = useLoader(loadKeyStatus);
+  const [testingKey, setTestingKey] = useState(false);
+
+  const markKey = async (status: 'ok' | 'error') => {
+    await setSetting(db, 'ai_key_status', status);
+    await reloadKey();
+  };
+
+  const testKey = async () => {
+    setTestingKey(true);
+    const m = await modelFor(db, 'chat');
+    const r = await testConnection(m);
+    if (r.usage) await addSpend(db, m, r.usage);
+    await markKey(r.ok ? 'ok' : 'error');
+    setTestingKey(false);
+    if (!r.ok) push({ role: 'error', text: r.message });
+  };
 
   /** Tope local: además del límite duro en OpenAI, la app no llama si ya se pasó del presupuesto. */
   const checkBudget = async () => {
@@ -126,6 +159,7 @@ export default function AsistenteScreen() {
   /** Procesa una respuesta: muestra texto, ejecuta lecturas solas y pide confirmación para escrituras. */
   const handleTurn = async (turn: ModelTurn, step: number): Promise<void> => {
     await trackUsage(turn.usage);
+    if (keyStatus !== 'ok') await markKey('ok');
     await refreshSpend();
     previousId.current = turn.responseId;
     if (turn.text) push({ role: 'assistant', text: turn.text });
@@ -179,6 +213,7 @@ export default function AsistenteScreen() {
     try {
       await fn();
     } catch (e) {
+      if (e instanceof AiError && /no es válida/.test(e.message)) await markKey('error');
       push({ role: 'error', text: e instanceof AiError ? e.message : `Algo falló: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setBusy(false);
@@ -220,6 +255,21 @@ export default function AsistenteScreen() {
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+          {keyStatus ? (
+            <View style={[s.keyBar, { borderColor: KEY_UI[keyStatus].color }]}>
+              <View style={[s.keyDot, { backgroundColor: KEY_UI[keyStatus].color }]} />
+              <Text style={[T.small, { flex: 1, color: KEY_UI[keyStatus].color, fontWeight: '800' }]}>{KEY_UI[keyStatus].text}</Text>
+              {keyStatus === 'none' ? (
+                <Pressable onPress={() => router.push('/ajustes')} hitSlop={8}>
+                  <Text style={[T.label, { color: C.acid }]}>Poner clave</Text>
+                </Pressable>
+              ) : (
+                <Pressable onPress={testKey} disabled={testingKey} hitSlop={8}>
+                  <Text style={[T.label, { color: C.acid }]}>{testingKey ? 'Probando…' : 'Probar'}</Text>
+                </Pressable>
+              )}
+            </View>
+          ) : null}
           <SlashHeader
             kicker={`${health ? "Coach de salud" : "Asistente"} · US$${spend.used.toFixed(3)} de ${spend.budget}`}
             title="El Sistema"
@@ -345,6 +395,8 @@ export default function AsistenteScreen() {
 }
 
 const s = StyleSheet.create({
+  keyBar: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 7, marginBottom: 8 },
+  keyDot: { width: 8, height: 8, borderRadius: 4 },
   screen: { flex: 1, backgroundColor: C.bg, experimental_backgroundImage: GRADIENT.screen },
   bubble: { maxWidth: '88%', padding: 12, borderWidth: 1 },
   user: { alignSelf: 'flex-end', backgroundColor: C.hotDeep, borderColor: C.hot, boxShadow: glow('rgba(130,71,255,0.45)', 14) },
