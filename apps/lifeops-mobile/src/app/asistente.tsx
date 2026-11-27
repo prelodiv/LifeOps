@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useRef, useState } from 'react';
@@ -56,6 +56,8 @@ function parseArgs(raw: string): Record<string, unknown> {
 
 export default function AsistenteScreen() {
   const db = useSQLiteContext();
+  const { tema } = useLocalSearchParams<{ tema?: string }>();
+  const health = tema === 'salud';
   const scroll = useRef<ScrollViewInstance>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState('');
@@ -165,7 +167,7 @@ export default function AsistenteScreen() {
     await checkBudget();
     const turn = await callModel({
       model: await model(),
-      instructions: buildInstructions(),
+      instructions: buildInstructions(new Date(), health),
       input: outputs,
       previousResponseId: previousId.current,
     });
@@ -193,7 +195,7 @@ export default function AsistenteScreen() {
       await checkBudget();
       const turn = await callModel({
         model: await model(),
-        instructions: buildInstructions(),
+        instructions: buildInstructions(new Date(), health),
         input: [{ role: 'user', content: t }],
         previousResponseId: previousId.current,
       });
@@ -219,7 +221,7 @@ export default function AsistenteScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
           <SlashHeader
-            kicker={`Asistente · US$${spend.used.toFixed(3)} de ${spend.budget}`}
+            kicker={`${health ? "Coach de salud" : "Asistente"} · US$${spend.used.toFixed(3)} de ${spend.budget}`}
             title="El Sistema"
             menu
             right={
@@ -234,12 +236,20 @@ export default function AsistenteScreen() {
           {messages.length === 0 ? (
             <View style={{ gap: 10, paddingTop: 20 }}>
               <Text style={[T.h2, { color: C.dim }]}>Cuéntame tu día.</Text>
-              {[
-                'Almorcé un corrientazo de 18 mil y pagué 85 lucas de parqueadero',
-                '¿Cuánto me queda para comida este mes?',
-                'Mañana a las 3 tengo cita médica, recuérdame',
-                'Le pagué 200 mil a Steven',
-              ].map((ex) => (
+              {(health
+                ? [
+                    'Hoy hice pierna una hora y 20 minutos de cardio en la elíptica',
+                    'Almorcé arroz, pollo, ensalada y un jugo en agua',
+                    '¿Cuántas calorías me quedan hoy?',
+                    'Quiero bajar grasa sin perder músculo, ¿qué me recomiendas comer mañana?',
+                  ]
+                : [
+                    'Almorcé un corrientazo de 18 mil y pagué 85 lucas de parqueadero',
+                    '¿Cuánto me queda para comida este mes?',
+                    'Mañana a las 3 tengo cita médica, recuérdame',
+                    'Le pagué 200 mil a Steven',
+                  ]
+              ).map((ex) => (
                 <Pressable key={ex} onPress={() => setText(ex)}>
                   <View style={s.example}>
                     <Text style={[T.small, { color: C.text }]}>{ex}</Text>

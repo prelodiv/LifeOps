@@ -144,6 +144,17 @@ export default function DietaScreen() {
         </Panel>
       ))}
 
+      <Pressable onPress={() => router.push({ pathname: '/asistente', params: { tema: 'salud' } })}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: C.hot, padding: 14, backgroundColor: C.panel, boxShadow: '0 0 18px rgba(130,71,255,0.45)' }}>
+          <Ionicons name="sparkles" size={22} color={C.acid} />
+          <View style={{ flex: 1 }}>
+            <Text style={T.h2}>Hablar con El Sistema</Text>
+            <Text style={T.small}>Cuéntale qué comiste o qué ejercicio hiciste; él calcula y registra.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={C.dim} />
+        </View>
+      </Pressable>
+
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Btn label="Comida" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/comida', params: { date: dateKey } })} />
         <Btn

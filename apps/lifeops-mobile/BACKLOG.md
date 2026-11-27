@@ -23,6 +23,8 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] Aplicar automáticamente compras detectadas (opción en Ajustes)
 - [x] Lector: SMS de Bancolombia (antes se ignoraban por error) y descripción del comercio
 - [x] Escudo de calorías: ejercicio (tabla MET local) amplía la meta del día; también desde el chat
+- [x] Menú principal como rueda vertical (desliza y toca el del centro); Status, Pomodoro y Ajustes dentro de la rueda
+- [x] Salud: botón "Hablar con El Sistema" que abre el chat en modo coach de salud
 - [x] IA: modos Ahorro/Equilibrado/Potente con modelo por tarea, tabla local de calorías, estimar calorías por foto, corregir y borrar registros, reseñas desde el chat, probar conexión
 
 ## Siguiente
@@ -33,7 +35,12 @@ Al terminar algo, se marca con `[x]` y la fecha.
 ### Logros y hábitos
 - [ ] Notificación cuando se desbloquea un logro
 
-### Salud
+### Salud (la IA acompaña, no hay que ser especialista)
+- [ ] Mandar fotos en el chat (plato, máquina del gym, captura de Honor Health) y que la IA las interprete
+- [ ] Leer capturas de Honor Health con IA (calorías quemadas, sueño, pasos) mientras no haya integración directa
+- [ ] Estado del sueño con caritas de ánimo (feliz, cansado, triste…) y estadística de sueño + ánimo
+- [ ] Coach de ejercicio y dieta: plan del día sugerido por la IA según peso, meta y lo que ya comió
+- [ ] Registro de rutina de gym por voz: "hice pierna: sentadilla 4x10 con 60 kg…"
 - [ ] Subir el PDF de Smart Fit desde la app y que la IA extraiga las medidas
 - [ ] Progreso en el gym por ejercicio (series, peso, récords)
 - [ ] Avatar que cambie con el peso y las medidas

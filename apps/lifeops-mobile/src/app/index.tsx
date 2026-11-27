@@ -1,6 +1,8 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, type Href } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState, type ComponentProps } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -17,6 +19,8 @@ import { formatShortDate } from '@/domain/schedule';
 import { MarkerButton } from '@/ui/marker-button';
 import { C, glow, GRADIENT, SKEW, T, UNSKEW } from '@/ui/theme';
 import { useLoader } from '@/ui/use-loader';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
 
 async function loadMenu(db: SQLiteDatabase) {
   const now = new Date();
@@ -37,81 +41,75 @@ async function loadMenu(db: SQLiteDatabase) {
 }
 
 interface ModuleItem {
-  index: string;
+  key: string;
   title: string;
   sub: string;
-  href?: Href;
+  icon: IconName;
+  href: Href;
   badge?: string;
-  tilt: string;
-  offset: number;
 }
 
-function MenuItem({ item }: { item: ModuleItem }) {
-  const locked = !item.href;
-  return (
-    <Pressable
-      disabled={locked}
-      onPress={() => item.href && router.push(item.href)}
-      style={{ marginLeft: item.offset, transform: [{ rotate: item.tilt }] }}>
-      {({ pressed }) => (
-        <View style={[s.item, pressed && { backgroundColor: C.hot, borderColor: C.hot }, locked && s.itemLocked]}>
-          <View style={{ transform: [{ skewX: UNSKEW }], flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <Text style={[s.itemIndex, pressed && { color: C.text }, locked && { color: C.faint }]}>{item.index}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={[s.itemTitle, locked && { color: C.faint }]}>{item.title}</Text>
-              <Text style={[s.itemSub, pressed && { color: C.text }]}>{item.sub}</Text>
-            </View>
-            {item.badge ? (
-              <View style={s.badge}>
-                <Text style={s.badgeText}>{item.badge}</Text>
-              </View>
-            ) : null}
-          </View>
-        </View>
-      )}
-    </Pressable>
-  );
-}
+// Rueda vertical: el módulo del centro se ve grande; los demás giran hacia atrás.
+const ITEM_H = 92;
 
 export default function MainMenu() {
   const insets = useSafeAreaInsets();
   const { data } = useLoader(loadMenu);
+  const [scrollY] = useState(() => new Animated.Value(0));
+  const [wheelH, setWheelH] = useState(0);
+  const [centered, setCentered] = useState(0);
+  const [scroller, setScroller] = useState<{ scrollTo: (o: { y: number; animated: boolean }) => void } | null>(null);
   const today = new Date();
 
   const items: ModuleItem[] = [
     {
-      index: '01',
+      key: 'cartera',
       title: 'Cartera',
-      sub: data ? `Debes ${formatCop(data.myDebt)}` : 'Deudas · saldo · gastos',
+      sub: data ? `Debes ${formatCop(data.myDebt)}` : 'Deudas · saldo',
+      icon: 'wallet-outline',
       href: '/cartera',
-      badge: data && data.pending > 0 ? `${data.pending} por confirmar` : undefined,
-      tilt: '-2deg',
-      offset: 0,
+      badge: data && data.pending > 0 ? `${data.pending}` : undefined,
     },
     {
-      index: '02',
+      key: 'agenda',
       title: 'Agenda',
-      sub: data ? `${data.todayItems} cosa${data.todayItems === 1 ? '' : 's'} hoy · tiempos` : 'Rutina · tiempos',
+      sub: data ? `${data.todayItems} cosa${data.todayItems === 1 ? '' : 's'} hoy` : 'Rutina · tiempos',
+      icon: 'calendar-outline',
       href: '/agenda',
-      tilt: '1.5deg',
-      offset: 28,
     },
-    { index: '03', title: 'Salud', sub: 'Dieta · cuerpo', href: '/salud', tilt: '-1deg', offset: 8 },
-    { index: '04', title: 'Biblioteca', sub: 'Pelis · series · libros', href: '/biblioteca', tilt: '1.5deg', offset: 34 },
-    { index: '05', title: 'Sistema', sub: 'Cuéntale tu día', href: '/asistente', tilt: '-1.5deg', offset: 12 },
+    { key: 'salud', title: 'Salud', sub: 'Dieta · cuerpo', icon: 'pulse-outline', href: '/salud' },
+    { key: 'sistema', title: 'Sistema', sub: 'Cuéntale tu día', icon: 'sparkles-outline', href: '/asistente' },
+    { key: 'biblioteca', title: 'Biblioteca', sub: 'Pelis · series · libros', icon: 'library-outline', href: '/biblioteca' },
+    {
+      key: 'status',
+      title: 'Status',
+      sub: data ? `Nivel ${data.level.level} · ${titleFor(data.level.level)}` : 'Nivel y logros',
+      icon: 'trophy-outline',
+      href: '/status',
+    },
+    { key: 'pomodoro', title: 'Pomodoro', sub: 'Enfoque y estudio', icon: 'timer-outline', href: '/pomodoro' },
+    { key: 'ajustes', title: 'Ajustes', sub: 'Saldo · IA · límites', icon: 'settings-outline', href: '/ajustes' },
   ];
+
+  const pad = Math.max(0, (wheelH - ITEM_H) / 2);
+
+  const onPressItem = (i: number) => {
+    if (i === centered) router.push(items[i].href);
+    else scroller?.scrollTo({ y: i * ITEM_H, animated: true });
+  };
+
+  const onLayout = (e: LayoutChangeEvent) => setWheelH(e.nativeEvent.layout.height);
 
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <View style={s.decor} pointerEvents="none">
         <View style={s.band} />
         <View style={s.bandThin} />
-        <Text style={s.ghost}>LIVEOPS</Text>
       </View>
 
-      <View style={{ paddingHorizontal: 22, paddingTop: 18 }}>
+      <View style={{ paddingHorizontal: 22, paddingTop: 14 }}>
         <Text style={[T.label, { color: C.acid }]}>{formatShortDate(today)}</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 4 }}>
           <Text style={s.brandLive}>LIVE</Text>
           <Text style={s.brandOps}>OPS</Text>
         </View>
@@ -128,23 +126,70 @@ export default function MainMenu() {
         ) : null}
       </View>
 
-      <View style={s.menu}>
-        {items.map((item) => (
-          <MenuItem key={item.index} item={item} />
-        ))}
+      <Text style={[T.label, s.hint]}>Desliza ↕ · toca el del centro para entrar</Text>
+      <View style={{ flex: 1, marginBottom: insets.bottom > 0 ? 70 : 80 }} onLayout={onLayout}>
+        {/* Marco del elemento seleccionado: queda fijo en el centro. */}
+        {wheelH > 0 ? (
+          <View pointerEvents="none" style={[s.selector, { top: pad - 6, height: ITEM_H + 12 }]}>
+            <View style={s.selectorEdgeLeft} />
+            <View style={s.selectorEdgeRight} />
+          </View>
+        ) : null}
+
+        {wheelH > 0 ? (
+          <Animated.ScrollView
+            ref={(r: unknown) => setScroller((prev) => prev ?? (r as typeof scroller))}
+            showsVerticalScrollIndicator={false}
+            snapToInterval={ITEM_H}
+            decelerationRate="fast"
+            contentContainerStyle={{ paddingTop: pad, paddingBottom: pad }}
+            scrollEventThrottle={16}
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+            onMomentumScrollEnd={(e) => setCentered(Math.round(e.nativeEvent.contentOffset.y / ITEM_H))}>
+            {items.map((item, i) => {
+              const at = i * ITEM_H;
+              const range = [at - 2 * ITEM_H, at - ITEM_H, at, at + ITEM_H, at + 2 * ITEM_H];
+              const scale = scrollY.interpolate({ inputRange: range, outputRange: [0.7, 0.82, 1, 0.82, 0.7], extrapolate: 'clamp' });
+              const opacity = scrollY.interpolate({ inputRange: range, outputRange: [0.18, 0.45, 1, 0.45, 0.18], extrapolate: 'clamp' });
+              const rotateX = scrollY.interpolate({ inputRange: range, outputRange: ['-50deg', '-28deg', '0deg', '28deg', '50deg'], extrapolate: 'clamp' });
+              const translateX = scrollY.interpolate({ inputRange: range, outputRange: [-34, -14, 0, -14, -34], extrapolate: 'clamp' });
+              return (
+                <Animated.View
+                  key={item.key}
+                  style={{ height: ITEM_H, justifyContent: 'center', opacity, transform: [{ perspective: 700 }, { translateX }, { rotateX }, { scale }] }}>
+                  <Pressable onPress={() => onPressItem(i)}>
+                    {({ pressed }) => (
+                      <View style={[s.item, i === centered && s.itemCentered, pressed && { backgroundColor: C.hot }]}>
+                        <View style={s.itemInner}>
+                          <Text style={[s.itemIndex, i === centered && { textShadowColor: C.acid, textShadowRadius: 14 }]}>
+                            {String(i + 1).padStart(2, '0')}
+                          </Text>
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.itemTitle} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                            <Text style={s.itemSub} numberOfLines={1}>
+                              {item.sub}
+                            </Text>
+                          </View>
+                          {item.badge ? (
+                            <View style={s.badge}>
+                              <Text style={s.badgeText}>{item.badge}</Text>
+                            </View>
+                          ) : (
+                            <Ionicons name={item.icon} size={26} color={i === centered ? C.acid : C.faint} />
+                          )}
+                        </View>
+                      </View>
+                    )}
+                  </Pressable>
+                </Animated.View>
+              );
+            })}
+          </Animated.ScrollView>
+        ) : null}
       </View>
 
-      <View style={s.quickRow}>
-        <Pressable onPress={() => router.push('/status')} hitSlop={10}>
-          <Text style={[T.label, { color: C.acid }]}>Status</Text>
-        </Pressable>
-        <Pressable onPress={() => router.push('/pomodoro')} hitSlop={10}>
-          <Text style={[T.label, { color: C.dim }]}>Pomodoro</Text>
-        </Pressable>
-        <Pressable onPress={() => router.push('/ajustes')} hitSlop={10}>
-          <Text style={[T.label, { color: C.dim }]}>Ajustes</Text>
-        </Pressable>
-      </View>
       <MarkerButton bottom={insets.bottom + 10} />
     </SafeAreaView>
   );
@@ -155,68 +200,61 @@ const s = StyleSheet.create({
   decor: { ...StyleSheet.absoluteFill },
   band: {
     position: 'absolute',
-    top: '38%',
-    left: -120,
-    right: -120,
-    height: 170,
+    top: '42%',
+    left: -140,
+    right: -140,
+    height: 150,
     backgroundColor: C.hotDeep,
     experimental_backgroundImage: GRADIENT.band,
-    boxShadow: glow('rgba(130,71,255,0.8)', 40),
-    opacity: 0.85,
-    transform: [{ rotate: '-18deg' }],
+    boxShadow: glow('rgba(130,71,255,0.7)', 40),
+    opacity: 0.55,
+    transform: [{ rotate: '-14deg' }],
   },
   bandThin: {
     position: 'absolute',
-    top: '62%',
-    left: -120,
-    right: -120,
-    height: 10,
+    top: '66%',
+    left: -140,
+    right: -140,
+    height: 6,
     backgroundColor: C.acid,
-    boxShadow: glow(C.acid, 18),
-    transform: [{ rotate: '-18deg' }],
+    boxShadow: glow(C.acid, 16),
+    opacity: 0.7,
+    transform: [{ rotate: '-14deg' }],
   },
-  ghost: {
-    position: 'absolute',
-    bottom: 40,
-    right: -30,
-    fontSize: 120,
-    fontWeight: '900',
-    fontStyle: 'italic',
-    color: '#FFFFFF08',
-    transform: [{ rotate: '-8deg' }],
-  },
-  brandLive: { fontSize: 58, fontWeight: '900', fontStyle: 'italic', color: C.text, letterSpacing: -2, textShadowColor: C.hot, textShadowRadius: 22 },
-  brandOps: { fontSize: 58, fontWeight: '900', fontStyle: 'italic', color: C.acid, letterSpacing: -2, textShadowColor: C.acid, textShadowRadius: 18 },
+  brandLive: { fontSize: 50, fontWeight: '900', fontStyle: 'italic', color: C.text, letterSpacing: -2, textShadowColor: C.hot, textShadowRadius: 22 },
+  brandOps: { fontSize: 50, fontWeight: '900', fontStyle: 'italic', color: C.acid, letterSpacing: -2, textShadowColor: C.acid, textShadowRadius: 18 },
   brandUnderline: {
-    height: 8,
-    width: 210,
+    height: 7,
+    width: 190,
     backgroundColor: C.hot,
     experimental_backgroundImage: GRADIENT.band,
     boxShadow: glow(C.hot, 18),
     transform: [{ skewX: SKEW }],
-    marginTop: -4,
+    marginTop: -2,
   },
-  menu: { flex: 1, justifyContent: 'center', gap: 13, paddingHorizontal: 18, paddingBottom: 8 },
-  item: {
-    backgroundColor: C.panel,
-    experimental_backgroundImage: GRADIENT.panel,
-    borderWidth: 2,
-    borderColor: '#C9B8FF',
-    boxShadow: glow('rgba(130,71,255,0.6)', 22),
-    paddingVertical: 11,
-    paddingHorizontal: 18,
-    marginRight: 30,
-    transform: [{ skewX: SKEW }],
-  },
-  itemLocked: { borderColor: C.line, backgroundColor: '#08081A', boxShadow: 'none', experimental_backgroundImage: 'none' },
-  itemIndex: { fontSize: 26, fontWeight: '900', fontStyle: 'italic', color: C.acid, textShadowColor: C.acid, textShadowRadius: 12 },
-  itemTitle: { fontSize: 28, fontWeight: '900', fontStyle: 'italic', color: C.text, textTransform: 'uppercase', letterSpacing: -1 },
-  itemSub: { fontSize: 13, fontWeight: '800', color: C.dim, letterSpacing: 1, textTransform: 'uppercase' },
-  badge: { backgroundColor: C.acid, paddingHorizontal: 8, paddingVertical: 4 },
-  badgeText: { fontSize: 11, fontWeight: '900', color: C.acidInk, textTransform: 'uppercase' },
-  quickRow: { flexDirection: 'row', gap: 22, marginLeft: 24, marginBottom: 18, paddingVertical: 6 },
-  levelChip: { marginTop: 12, alignSelf: 'flex-start', gap: 5 },
+  levelChip: { marginTop: 14, alignSelf: 'flex-start', gap: 6 },
   levelText: { color: C.text, fontWeight: '900', fontStyle: 'italic', letterSpacing: 1.5, fontSize: 13, textShadowColor: C.acid, textShadowRadius: 10 },
   levelTrack: { width: 170, height: 5, backgroundColor: C.panelHi, transform: [{ skewX: SKEW }] },
   levelFill: { height: '100%', backgroundColor: C.acid, boxShadow: glow(C.acid, 10) },
+  selector: { position: 'absolute', left: 14, right: 14 },
+  selectorEdgeLeft: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, backgroundColor: C.acid, boxShadow: glow(C.acid, 14), transform: [{ skewX: SKEW }] },
+  selectorEdgeRight: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 4, backgroundColor: C.acid, boxShadow: glow(C.acid, 14), transform: [{ skewX: SKEW }] },
+  item: {
+    marginHorizontal: 34,
+    backgroundColor: C.panel,
+    experimental_backgroundImage: GRADIENT.panel,
+    borderWidth: 1.5,
+    borderColor: C.line,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    transform: [{ skewX: SKEW }],
+  },
+  itemCentered: { borderColor: '#C9B8FF', borderWidth: 2, boxShadow: glow('rgba(130,71,255,0.7)', 26) },
+  itemInner: { transform: [{ skewX: UNSKEW }], flexDirection: 'row', alignItems: 'center', gap: 14 },
+  itemIndex: { fontSize: 26, fontWeight: '900', fontStyle: 'italic', color: C.acid },
+  itemTitle: { fontSize: 28, fontWeight: '900', fontStyle: 'italic', color: C.text, textTransform: 'uppercase', letterSpacing: -1 },
+  itemSub: { fontSize: 12, fontWeight: '800', color: C.dim, letterSpacing: 1, textTransform: 'uppercase' },
+  badge: { backgroundColor: C.acid, minWidth: 28, height: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  badgeText: { fontSize: 13, fontWeight: '900', color: C.acidInk },
+  hint: { marginLeft: 24, marginTop: 18, color: C.faint, fontSize: 10 },
 });
