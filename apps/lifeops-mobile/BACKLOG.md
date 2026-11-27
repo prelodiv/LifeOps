@@ -67,6 +67,8 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 - [ ] Mover la clave de OpenAI a un backend propio (AI Orchestrator)
 
 ### Diseño
+- [ ] Temas elegibles en Ajustes: "El Sistema" (el actual), Minimalista, Rosa, Negro total, Old Money (beige, verde oscuro y dorado)…
+  - Técnico: los colores ya viven en `src/ui/theme.ts`; pasarlos a un contexto de tema para cambiarlos sin reiniciar la app
 - [ ] Afinar colores (azul eléctrico + morados, sin verde ni rojo)
 - [ ] Más transiciones y microanimaciones
 
