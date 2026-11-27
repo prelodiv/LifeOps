@@ -43,6 +43,9 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [ ] Notificación cuando se desbloquea un logro
 
 ### Salud (la IA acompaña, no hay que ser especialista)
+- [ ] Calorías de comidas más precisas: foto **+ texto** juntos. Escribir qué fue ("tostadas de miel, Vive 100 Cero, Yox") y/o subir foto, y un botón "Calcular" que estime con ambos
+  - Hoy solo con la foto se pasa mucho: ese ejemplo dio 350 kcal y eran ~197
+  - Idea técnica: primero buscar cada cosa en la tabla local (`buscar_calorias` / productos de marca), y la foto solo para porciones de lo que no esté
 - [ ] Mandar fotos en el chat (plato, máquina del gym, captura de Honor Health) y que la IA las interprete
 - [ ] Leer capturas de Honor Health con IA (calorías quemadas, sueño, pasos) mientras no haya integración directa
 - [ ] Estado del sueño con caritas de ánimo (feliz, cansado, triste…) y estadística de sueño + ánimo
