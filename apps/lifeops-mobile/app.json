@@ -1,0 +1,62 @@
+{
+  "expo": {
+    "name": "LiveOps",
+    "slug": "lifeops-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "liveops",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#05050E",
+    "android": {
+      "package": "com.prelodiv.liveops",
+      "adaptiveIcon": {
+        "backgroundColor": "#05050E",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "SCHEDULE_EXACT_ALARM",
+        "USE_EXACT_ALARM"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#05050E",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 160
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#8247FF"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "LiveOps usa la cámara para fotografiar tus comidas."
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "LiveOps usa el micrófono para dictarle al asistente.",
+          "enableBackgroundRecording": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

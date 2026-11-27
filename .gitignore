@@ -30,3 +30,14 @@ coverage/
 # Operating-system files
 .DS_Store
 Thumbs.db
+
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.jks
+*.keystore
+
+# Private personal data (never commit)
+private/

@@ -1,0 +1,361 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
+import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
+import { useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { buildInstructions } from '@/ai/instructions';
+import { addSpend, getSpentUsd, modelFor, taskForMessage, type AiTask } from '@/ai/models';
+import {
+  AiError,
+  callModel,
+  DEFAULT_BUDGET_USD,
+  transcribe,
+  type FunctionCall,
+  type ModelTurn,
+} from '@/ai/openai';
+import { executeTool, TOOL_BY_NAME } from '@/ai/tools';
+import { getSetting, setSetting } from '@/db/repo';
+import { emitDataChanged } from '@/notifications/bus';
+import { SlashHeader } from '@/ui/components';
+import { useLoader } from '@/ui/use-loader';
+import { C, glow, GRADIENT, SKEW, T, UNSKEW } from '@/ui/theme';
+
+type Msg =
+  | { id: number; role: 'user' | 'assistant'; text: string }
+  | { id: number; role: 'action'; text: string; ok: boolean }
+  | { id: number; role: 'error'; text: string };
+
+/** Omit que respeta cada variante de la unión (Omit normal la aplana). */
+type NewMsg = Msg extends infer M ? (M extends Msg ? Omit<M, 'id'> : never) : never;
+
+interface Pending {
+  responseId: string;
+  calls: { call: FunctionCall; args: Record<string, unknown>; writes: boolean; summary: string }[];
+}
+
+const MAX_STEPS = 6;
+
+async function loadSpend(db: SQLiteDatabase) {
+  const used = await getSpentUsd(db);
+  const budget = Number(await getSetting(db, 'ai_budget_usd', String(DEFAULT_BUDGET_USD))) || DEFAULT_BUDGET_USD;
+  return { used, budget };
+}
+let nextId = 1;
+
+function parseArgs(raw: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+export default function AsistenteScreen() {
+  const db = useSQLiteContext();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const previousId = useRef<string | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recState = useAudioRecorderState(recorder);
+  const [transcribing, setTranscribing] = useState(false);
+
+  // Gasto estimado de IA (se recarga al entrar y después de cada llamada).
+  const { data: spendData, reload: refreshSpend } = useLoader(loadSpend);
+  const spend = spendData ?? { used: 0, budget: DEFAULT_BUDGET_USD };
+
+  /** Tope local: además del límite duro en OpenAI, la app no llama si ya se pasó del presupuesto. */
+  const checkBudget = async () => {
+    const { used, budget } = await loadSpend(db);
+    if (used >= budget) throw new AiError(`Llegaste al tope de US$${budget}. Súbelo en Ajustes → Asistente si quieres seguir.`);
+  };
+
+  const toggleMic = async () => {
+    if (recState.isRecording) {
+      const seconds = Math.ceil((recState.durationMillis ?? 0) / 1000);
+      await recorder.stop();
+      const uri = recorder.uri;
+      if (!uri) return;
+      setTranscribing(true);
+      try {
+        await checkBudget();
+        const said = await transcribe(uri);
+        await setSetting(db, 'ai_audio_seconds', String(Number(await getSetting(db, 'ai_audio_seconds', '0')) + seconds));
+        await refreshSpend();
+        if (said) setText((prev) => (prev ? `${prev} ${said}` : said));
+      } catch (e) {
+        push({ role: 'error', text: e instanceof AiError ? e.message : `No se pudo transcribir: ${String(e)}` });
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+    const perm = await AudioModule.requestRecordingPermissionsAsync();
+    if (!perm.granted) return Alert.alert('Sin micrófono', 'Dale permiso de micrófono a LiveOps en Ajustes de Android.');
+    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+    await recorder.prepareToRecordAsync();
+    recorder.record();
+  };
+
+  const push = (m: NewMsg) => {
+    setMessages((prev) => [...prev, { ...m, id: nextId++ } as Msg]);
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80);
+  };
+
+  // Modelo de la conversación actual: se elige por el primer mensaje (chat normal o análisis).
+  const currentTask = useRef<AiTask>('chat');
+  const currentModel = useRef<string | null>(null);
+
+  const trackUsage = async (u: ModelTurn['usage']) => {
+    if (currentModel.current) await addSpend(db, currentModel.current, u);
+  };
+
+  const model = async () => {
+    currentModel.current = await modelFor(db, currentTask.current);
+    return currentModel.current;
+  };
+
+  /** Procesa una respuesta: muestra texto, ejecuta lecturas solas y pide confirmación para escrituras. */
+  const handleTurn = async (turn: ModelTurn, step: number): Promise<void> => {
+    await trackUsage(turn.usage);
+    await refreshSpend();
+    previousId.current = turn.responseId;
+    if (turn.text) push({ role: 'assistant', text: turn.text });
+    if (turn.calls.length === 0 || step >= MAX_STEPS) return;
+
+    const calls = turn.calls.map((call) => {
+      const tool = TOOL_BY_NAME.get(call.name);
+      const args = parseArgs(call.arguments);
+      return { call, args, writes: tool?.writes ?? true, summary: tool ? tool.summarize(args) : call.name };
+    });
+
+    if (calls.some((c) => c.writes)) {
+      setPending({ responseId: turn.responseId, calls });
+      return;
+    }
+    await runCalls(calls, true, step);
+  };
+
+  const runCalls = async (calls: Pending['calls'], accepted: boolean, step: number) => {
+    const outputs = [];
+    let wrote = false;
+    for (const c of calls) {
+      let output: unknown;
+      if (c.writes && !accepted) {
+        output = { ok: false, error: 'El usuario canceló esta acción.' };
+        push({ role: 'action', text: c.summary, ok: false });
+      } else {
+        const r = await executeTool(db, c.call.name, c.args);
+        output = r;
+        if (c.writes) {
+          wrote = wrote || r.ok;
+          push({ role: 'action', text: r.ok ? c.summary : `${c.summary} — ${r.error}`, ok: r.ok });
+        }
+      }
+      outputs.push({ type: 'function_call_output' as const, call_id: c.call.call_id, output: JSON.stringify(output) });
+    }
+    if (wrote) emitDataChanged();
+
+    await checkBudget();
+    const turn = await callModel({
+      model: await model(),
+      instructions: buildInstructions(),
+      input: outputs,
+      previousResponseId: previousId.current,
+    });
+    await handleTurn(turn, step + 1);
+  };
+
+  const guard = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      push({ role: 'error', text: e instanceof AiError ? e.message : `Algo falló: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = () => {
+    const t = text.trim();
+    if (!t || busy || pending) return;
+    setText('');
+    push({ role: 'user', text: t });
+    currentTask.current = taskForMessage(t);
+    void guard(async () => {
+      await checkBudget();
+      const turn = await callModel({
+        model: await model(),
+        instructions: buildInstructions(),
+        input: [{ role: 'user', content: t }],
+        previousResponseId: previousId.current,
+      });
+      await handleTurn(turn, 0);
+    });
+  };
+
+  const resolvePending = (accepted: boolean) => {
+    const p = pending;
+    if (!p) return;
+    setPending(null);
+    void guard(() => runCalls(p.calls, accepted, 1));
+  };
+
+  const reset = () => {
+    previousId.current = null;
+    setMessages([]);
+    setPending(null);
+  };
+
+  return (
+    <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+          <SlashHeader
+            kicker={`Asistente · US$${spend.used.toFixed(3)} de ${spend.budget}`}
+            title="El Sistema"
+            menu
+            right={
+              <Pressable onPress={reset} hitSlop={12} accessibilityLabel="Nueva conversación">
+                <Ionicons name="refresh" size={22} color={C.dim} />
+              </Pressable>
+            }
+          />
+        </View>
+
+        <ScrollView ref={scroll} contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
+          {messages.length === 0 ? (
+            <View style={{ gap: 10, paddingTop: 20 }}>
+              <Text style={[T.h2, { color: C.dim }]}>Cuéntame tu día.</Text>
+              {[
+                'Almorcé un corrientazo de 18 mil y pagué 85 lucas de parqueadero',
+                '¿Cuánto me queda para comida este mes?',
+                'Mañana a las 3 tengo cita médica, recuérdame',
+                'Le pagué 200 mil a Steven',
+              ].map((ex) => (
+                <Pressable key={ex} onPress={() => setText(ex)}>
+                  <View style={s.example}>
+                    <Text style={[T.small, { color: C.text }]}>{ex}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          {messages.map((m) =>
+            m.role === 'user' ? (
+              <View key={m.id} style={[s.bubble, s.user]}>
+                <Text style={[T.body, { color: C.text }]}>{m.text}</Text>
+              </View>
+            ) : m.role === 'assistant' ? (
+              <View key={m.id} style={[s.bubble, s.assistant]}>
+                <Text style={[T.body, { fontWeight: '500', lineHeight: 22 }]}>{m.text}</Text>
+              </View>
+            ) : m.role === 'action' ? (
+              <View key={m.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <Ionicons name={m.ok ? 'checkmark-circle' : 'close-circle'} size={18} color={m.ok ? C.acid : C.faint} />
+                <Text style={[T.small, { color: m.ok ? C.acid : C.faint, flex: 1 }]}>{m.text}</Text>
+              </View>
+            ) : (
+              <View key={m.id} style={[s.bubble, { borderColor: C.magenta, alignSelf: 'stretch' }]}>
+                <Text style={[T.small, { color: C.magenta }]}>{m.text}</Text>
+                {m.text.includes('Ajustes') ? (
+                  <Pressable onPress={() => router.push('/ajustes')}>
+                    <Text style={[T.label, { color: C.acid, marginTop: 6 }]}>Abrir ajustes</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ),
+          )}
+
+          {pending ? (
+            <View style={s.pending}>
+              <Text style={[T.label, { color: C.acid, marginBottom: 8 }]}>¿Aplico esto?</Text>
+              {pending.calls
+                .filter((c) => c.writes)
+                .map((c) => (
+                  <Text key={c.call.call_id} style={[T.body, { marginBottom: 4 }]}>
+                    • {c.summary}
+                  </Text>
+                ))}
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <Pressable onPress={() => resolvePending(true)} style={{ flex: 1 }}>
+                  <View style={[s.btn, { backgroundColor: C.acid, borderColor: C.acid }]}>
+                    <Text style={[s.btnText, { color: C.acidInk }]}>Sí, aplicar</Text>
+                  </View>
+                </Pressable>
+                <Pressable onPress={() => resolvePending(false)} style={{ flex: 1 }}>
+                  <View style={s.btn}>
+                    <Text style={s.btnText}>Cancelar</Text>
+                  </View>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {busy ? <Text style={[T.label, { color: C.hot }]}>El Sistema está pensando…</Text> : null}
+        </ScrollView>
+
+        <View style={s.inputRow}>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder={recState.isRecording ? `Grabando… ${Math.floor((recState.durationMillis ?? 0) / 1000)} s` : transcribing ? 'Transcribiendo…' : 'Cuéntale al sistema…'}
+            placeholderTextColor={C.faint}
+            style={s.input}
+            multiline
+            editable={!pending}
+          />
+          <Pressable onPress={toggleMic} disabled={busy || transcribing || !!pending} accessibilityLabel="Dictar">
+            <View style={[s.mic, recState.isRecording && s.micOn, (busy || transcribing || !!pending) && { opacity: 0.4 }]}>
+              <Ionicons
+                name={recState.isRecording ? 'stop' : transcribing ? 'hourglass-outline' : 'mic'}
+                size={22}
+                color={recState.isRecording ? C.text : C.acid}
+                style={{ transform: [{ skewX: UNSKEW }] }}
+              />
+            </View>
+          </Pressable>
+          <Pressable onPress={send} disabled={busy || !!pending} accessibilityLabel="Enviar">
+            <View style={[s.send, (busy || pending) && { opacity: 0.4 }]}>
+              <Ionicons name="arrow-up" size={22} color={C.acidInk} style={{ transform: [{ skewX: UNSKEW }] }} />
+            </View>
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.bg, experimental_backgroundImage: GRADIENT.screen },
+  bubble: { maxWidth: '88%', padding: 12, borderWidth: 1 },
+  user: { alignSelf: 'flex-end', backgroundColor: C.hotDeep, borderColor: C.hot, boxShadow: glow('rgba(130,71,255,0.45)', 14) },
+  assistant: { alignSelf: 'flex-start', backgroundColor: C.panel, borderColor: C.line, borderLeftWidth: 3, borderLeftColor: C.acid },
+  example: { borderWidth: 1, borderColor: C.line, padding: 12, backgroundColor: C.panel },
+  pending: { borderWidth: 2, borderColor: C.acid, padding: 14, backgroundColor: C.panel },
+  btn: { borderWidth: 1.5, borderColor: C.text, paddingVertical: 11, alignItems: 'center', transform: [{ skewX: SKEW }] },
+  btnText: { color: C.text, fontWeight: '900', fontStyle: 'italic', textTransform: 'uppercase', transform: [{ skewX: UNSKEW }] },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 12, borderTopWidth: 2, borderTopColor: C.hot },
+  input: {
+    flex: 1,
+    maxHeight: 120,
+    backgroundColor: C.panelHi,
+    borderWidth: 1,
+    borderColor: C.line,
+    color: C.text,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 16,
+  },
+  mic: { width: 48, height: 46, borderWidth: 2, borderColor: C.acid, alignItems: 'center', justifyContent: 'center', transform: [{ skewX: SKEW }] },
+  micOn: { backgroundColor: C.magenta, borderColor: C.magenta, boxShadow: glow('rgba(224,72,255,0.7)', 18) },
+  send: { boxShadow: glow('rgba(61,180,255,0.5)', 16), width: 48, height: 46, backgroundColor: C.acid, alignItems: 'center', justifyContent: 'center', transform: [{ skewX: SKEW }] },
+});

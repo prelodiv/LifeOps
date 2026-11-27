@@ -1,0 +1,68 @@
+# LiveOps — Backlog
+
+Lo que Deivid pidió y todavía no está construido. Orden sugerido, no obligatorio.
+Al terminar algo, se marca con `[x]` y la fecha.
+
+## Ya hecho (26 nov 2026)
+
+- [x] Cartera: deudas, saldo, movimientos, límites de comida y salidas, TRM automática
+- [x] Lector de notificaciones bancarias → "Confirmar"
+- [x] Agenda: Hoy (línea de tiempo), Rutinas, Tiempos, recordatorios y resumen de las 9 p. m.
+- [x] Marcadores de un toque (salí/llegué al trabajo, casa, gym, comidas) con estadísticas
+- [x] Salud: Dieta con foto y calorías; Cuerpo con historial de Smart Fit y gráficas
+- [x] El Sistema: chat con OpenAI que usa las mismas funciones de la app, con confirmación
+- [x] Dictado por voz para el chat (gpt-transcribe)
+- [x] Tope de gasto de IA (US$5 por defecto) con medidor
+
+## Hecho (26 nov 2026, noche)
+
+- [x] Status: nivel, XP, 6 atributos, gráficas (calorías, tiempo por categoría) y 19 logros
+- [x] Calorías quemadas vs consumidas + meta diaria con alertas al pasarse
+- [x] Pomodoro de estudio (25/5, 50/10, 15/3) que suma a Intelecto
+- [x] Biblioteca tipo estantería: portadas, calificación 1–10, reseña, compartir para el blog
+- [x] Aplicar automáticamente compras detectadas (opción en Ajustes)
+- [x] Lector: SMS de Bancolombia (antes se ignoraban por error) y descripción del comercio
+- [x] Escudo de calorías: ejercicio (tabla MET local) amplía la meta del día; también desde el chat
+- [x] IA: modos Ahorro/Equilibrado/Potente con modelo por tarea, tabla local de calorías, estimar calorías por foto, corregir y borrar registros, reseñas desde el chat, probar conexión
+
+## Siguiente
+
+### Estadísticas
+- [ ] Gráficas de gasto por mes y de proyección de deudas
+
+### Logros y hábitos
+- [ ] Notificación cuando se desbloquea un logro
+
+### Salud
+- [ ] Subir el PDF de Smart Fit desde la app y que la IA extraiga las medidas
+- [ ] Progreso en el gym por ejercicio (series, peso, récords)
+- [ ] Avatar que cambie con el peso y las medidas
+
+### Reloj Honor (Honor Health)
+Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escribe en Health Connect** en Android
+(en iPhone sí manda a Apple Health, pero el sueño solo como duración total). Plan:
+- [ ] Revisar en el teléfono si Honor Health aparece en Ajustes → Health Connect (por si cambió)
+- [ ] Pasos: leer la notificación de Honor Health ("7242/8000 pasos") con el lector que ya existe
+- [ ] Sueño: estadística con los marcadores "Me fui a dormir" / "Me desperté" (ya existen) y gráfica en Status
+- [ ] Si algún día Honor soporta Health Connect: integrarlo (pasos, sueño por etapas, ritmo cardíaco)
+
+### Biblioteca (para el blog)
+- [ ] Buscar portadas automáticamente por título
+- [ ] Exportar todas las reseñas juntas para el blog
+
+### Cartera
+- [ ] Ajustar reglas del lector con notificaciones reales de Bancolombia, Rappi y Falabella
+- [ ] Tasa de interés real de Rappi y proyección de cuándo termina cada deuda
+
+### IA
+- [ ] Que la IA lea notificaciones y proponga eventos para la agenda
+- [ ] Voz de respuesta (texto a voz)
+- [ ] Mover la clave de OpenAI a un backend propio (AI Orchestrator)
+
+### Diseño
+- [ ] Afinar colores (azul eléctrico + morados, sin verde ni rojo)
+- [ ] Más transiciones y microanimaciones
+
+### Técnico
+- [ ] Decidir lenguaje del backend: Java (Spring Boot) o .NET
+- [ ] Primer commit del proyecto móvil (sin datos privados)
