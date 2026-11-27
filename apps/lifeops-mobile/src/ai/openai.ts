@@ -129,21 +129,24 @@ export async function transcribe(uri: string): Promise<string> {
 
   const form = new FormData();
   // Patrón de React Native para adjuntar un archivo local en multipart/form-data.
-  form.append('file', { uri, name: 'nota.m4a', type: 'audio/m4a' } as unknown as Blob);
+  // En Android el fetch de RN necesita el esquema file:// para leer el archivo local.
+  const fileUri = uri.startsWith('file://') || uri.startsWith('content://') ? uri : `file://${uri}`;
+  form.append('file', { uri: fileUri, name: 'nota.m4a', type: 'audio/m4a' } as unknown as Blob);
   form.append('model', 'gpt-transcribe');
   form.append('language', 'es');
 
   let res: Response;
   try {
     res = await fetch(TRANSCRIBE_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
-  } catch {
-    throw new AiError('No hay conexión con OpenAI. Revisa el internet.');
+  } catch (e) {
+    // Mostrar el motivo real: "Network request failed" suele ser el archivo de audio, no el internet.
+    throw new AiError(`No se pudo enviar la nota de voz a OpenAI (${e instanceof Error ? e.message : String(e)}).`);
   }
   const json = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401) throw new AiError('La clave de OpenAI no es válida.');
     if (res.status === 429) throw new AiError('Límite de OpenAI alcanzado (gasto o velocidad).');
-    throw new AiError(`No se pudo transcribir (${json?.error?.code ?? res.status}).`);
+    throw new AiError(`No se pudo transcribir (${res.status}: ${json?.error?.message ?? json?.error?.code ?? 'sin detalle'}).`);
   }
   return String(json?.text ?? '').trim();
 }

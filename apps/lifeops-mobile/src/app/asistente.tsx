@@ -114,11 +114,11 @@ export default function AsistenteScreen() {
   const toggleMic = async () => {
     if (recState.isRecording) {
       const seconds = Math.ceil((recState.durationMillis ?? 0) / 1000);
-      await recorder.stop();
-      const uri = recorder.uri;
-      if (!uri) return;
       setTranscribing(true);
       try {
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (!uri) throw new AiError('La grabación no dejó archivo de audio. Intenta de nuevo.');
         await checkBudget();
         const said = await transcribe(uri);
         await setSetting(db, 'ai_audio_seconds', String(Number(await getSetting(db, 'ai_audio_seconds', '0')) + seconds));
@@ -131,11 +131,15 @@ export default function AsistenteScreen() {
       }
       return;
     }
-    const perm = await AudioModule.requestRecordingPermissionsAsync();
-    if (!perm.granted) return Alert.alert('Sin micrófono', 'Dale permiso de micrófono a LiveOps en Ajustes de Android.');
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
-    await recorder.prepareToRecordAsync();
-    recorder.record();
+    try {
+      const perm = await AudioModule.requestRecordingPermissionsAsync();
+      if (!perm.granted) return Alert.alert('Sin micrófono', 'Dale permiso de micrófono a LiveOps en Ajustes de Android.');
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+    } catch (e) {
+      push({ role: 'error', text: `No se pudo grabar: ${e instanceof Error ? e.message : String(e)}` });
+    }
   };
 
   const push = (m: NewMsg) => {

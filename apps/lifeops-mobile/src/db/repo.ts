@@ -582,6 +582,14 @@ export const getRecentMarkers = (db: SQLiteDatabase, days = 45) =>
     `-${days} days`,
   );
 
+/** Marcadores de un día (YYYY-MM-DD) más el día anterior, para poder cerrar tramos que cruzan la medianoche. */
+export const getMarkersAround = (db: SQLiteDatabase, dateKey: string) =>
+  db.getAllAsync<{ id: number; at: string; kind: string; note: string | null }>(
+    "SELECT * FROM markers WHERE at >= date(?, '-1 day') AND at < date(?, '+1 day') ORDER BY at",
+    dateKey,
+    dateKey,
+  );
+
 // ─── Estadísticas y logros ───────────────────────────────────────────────────
 
 /** Datos crudos para Status: el cálculo de XP, atributos y logros vive en domain/rpg.ts. */

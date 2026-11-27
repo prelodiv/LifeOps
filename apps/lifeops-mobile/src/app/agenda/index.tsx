@@ -8,6 +8,7 @@ import {
   deleteRoutineBlock,
   getEventsForDate,
   getLogsForEvents,
+  getMarkersAround,
   getOpenDebts,
   getRecurring,
   getRoutineForWeekday,
@@ -20,6 +21,7 @@ import {
 import type { ActivityLog, CalendarEvent } from '@/db/types';
 import { formatCop } from '@/domain/money';
 import { formatShortDate, upcomingPayments, weekdayShort } from '@/domain/schedule';
+import { computeSpans, markerIcon, markerLabel, SPANS, type MarkerRow } from '@/domain/markers';
 import { formatMinutes, minutesBetween } from '@/domain/time';
 import { Empty, Screen, SlashHeader } from '@/ui/components';
 import { MarkerButton } from '@/ui/marker-button';
@@ -29,6 +31,7 @@ import { useLoader } from '@/ui/use-loader';
 type Item =
   | { kind: 'event'; key: string; time: string | null; end: string | null; title: string; event: CalendarEvent }
   | { kind: 'routine'; key: string; time: string | null; end: string | null; title: string; id: number }
+  | { kind: 'marker'; key: string; time: string; end: null; title: string; marker: MarkerRow; span: string | null }
   | { kind: 'payment'; key: string; time: null; end: null; title: string; amount: number; debtId: number | null };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -54,26 +57,45 @@ export default function HoyScreen() {
 
   const { data, reload, db } = useLoader(
     async (database: SQLiteDatabase) => {
-      const [routine, events, debts, recurring, trm] = await Promise.all([
+      const [routine, events, debts, recurring, trm, markers] = await Promise.all([
         getRoutineForWeekday(database, day.getDay()),
         getEventsForDate(database, dateKey),
         getOpenDebts(database),
         getRecurring(database),
         getSetting(database, 'trm', '4000'),
+        getMarkersAround(database, dateKey),
       ]);
       const logs = await getLogsForEvents(
         database,
         events.map((e) => e.id),
       );
       const payments = upcomingPayments(debts, recurring, Number(trm) || 4000, day, 1);
-      return { routine, events, payments, logs };
+      return { routine, events, payments, logs, markers };
     },
     [dateKey],
   );
 
   const items: Item[] = useMemo(() => {
     if (!data) return [];
+    // Marcadores del día: cada "llegada" muestra cuánto duró su tramo (ida, jornada, gym…).
+    const spanLabel = new Map(SPANS.map((sp) => [sp.key, sp.label]));
+    const spanByEnd = new Map(computeSpans(data.markers).map((sp) => [sp.toAt, sp]));
+    const markers: Item[] = data.markers
+      .filter((m) => m.at.slice(0, 10) === dateKey)
+      .map((m) => {
+        const sp = spanByEnd.get(m.at);
+        return {
+          kind: 'marker' as const,
+          key: `m${m.id}`,
+          time: m.at.slice(11, 16),
+          end: null,
+          title: markerLabel(m.kind, m.note),
+          marker: m,
+          span: sp ? `${spanLabel.get(sp.span)} · ${formatMinutes(sp.minutes)}` : null,
+        };
+      });
     const list: Item[] = [
+      ...markers,
       ...data.events.map((e) => ({ kind: 'event' as const, key: `e${e.id}`, time: e.time, end: e.end_time, title: e.title, event: e })),
       ...data.routine.map((r) => ({ kind: 'routine' as const, key: `r${r.id}`, time: r.start_time, end: r.end_time, title: r.title, id: r.id })),
       ...data.payments.map((p, i) => ({
@@ -88,7 +110,7 @@ export default function HoyScreen() {
     ];
     // Sin hora primero (todo el día), luego por hora.
     return list.sort((a, b) => (a.time ?? '00:00').localeCompare(b.time ?? '00:00'));
-  }, [data]);
+  }, [data, dateKey]);
 
   const logsByEvent = useMemo(() => {
     const map = new Map<number, ActivityLog>();
@@ -166,6 +188,7 @@ export default function HoyScreen() {
               onPress={() => {
                 if (item.kind === 'event') router.push({ pathname: '/agenda-nuevo', params: { id: String(item.event.id) } });
                 else if (item.kind === 'payment' && item.debtId != null) router.push(`/deuda/${item.debtId}`);
+                else if (item.kind === 'marker') router.push({ pathname: '/marcador', params: { id: String(item.marker.id) } });
                 else if (item.kind === 'routine')
                   Alert.alert('Bloque de rutina', `"${item.title}" se repite cada ${weekdayShort(day.getDay())}.`, [
                     { text: 'Cerrar', style: 'cancel' },
@@ -221,7 +244,7 @@ function TimelineRow({
   onToggle: () => void;
   onActivity: () => void;
 }) {
-  const color = item.kind === 'payment' ? C.magenta : item.kind === 'routine' ? C.violet : C.hot;
+  const color = item.kind === 'payment' ? C.magenta : item.kind === 'routine' ? C.violet : item.kind === 'marker' ? C.acid : C.hot;
   const done = item.kind === 'event' && item.event.done === 1;
   const activity = item.kind === 'event' ? item.event.activity : null;
 
@@ -245,6 +268,12 @@ function TimelineRow({
                 <Text style={[T.num, { color: C.magenta, fontSize: 14 }]}>{formatCop(item.amount)}</Text>
               ) : null}
               {item.kind === 'routine' ? <Text style={[T.small, { fontSize: 11 }]}>Rutina semanal</Text> : null}
+              {item.kind === 'marker' ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name={markerIcon(item.marker.kind)} size={13} color={C.dim} />
+                  <Text style={[T.small, { fontSize: 11 }]}>{item.span ?? 'Marcador'}</Text>
+                </View>
+              ) : null}
               {item.kind === 'event' && item.event.notes ? (
                 <Text style={[T.small, { fontSize: 12 }]} numberOfLines={2}>
                   {item.event.notes}

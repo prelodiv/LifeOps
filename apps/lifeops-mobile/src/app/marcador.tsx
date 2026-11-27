@@ -12,6 +12,15 @@ import { C, glow, SKEW, T, UNSKEW } from '@/ui/theme';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/** "8:10", "08:10" o "810" → "08:10". null si no es una hora válida. */
+function normalizeHour(v: string): string | null {
+  const m = v.trim().match(/^(\d{1,2})[:.h]?(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h <= 23 && min <= 59 ? `${pad(h)}:${pad(min)}` : null;
+}
+
 export default function MarcadorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const markerId = Number(id);
@@ -19,11 +28,13 @@ export default function MarcadorScreen() {
   const [at, setAt] = useState<string | null>(null);
   const [kind, setKind] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [hourText, setHourText] = useState('');
 
   useEffect(() => {
     void getMarker(db, markerId).then((m) => {
       if (!m) return;
       setAt(m.at);
+      setHourText(m.at.slice(11, 16));
       if (m.kind !== 'pendiente') setKind(m.kind);
       setNote(m.note ?? '');
     });
@@ -36,11 +47,16 @@ export default function MarcadorScreen() {
     const next = toLocalIso(d);
     await moveMarker(db, markerId, next);
     setAt(next);
+    setHourText(next.slice(11, 16));
   };
 
   const save = async (chosen = kind) => {
     if (!chosen) return Alert.alert('¿Qué fue?', 'Elige una opción o escribe en "Otro".');
     if (chosen === 'otro' && !note.trim()) return Alert.alert('Escribe qué fue', 'Ej: Salí a cine, Empecé a estudiar');
+    // Hora escrita a mano: permite marcar después ("salí a las 8:10") sin tocar -5 muchas veces.
+    const hour = normalizeHour(hourText);
+    if (!hour) return Alert.alert('Hora no válida', 'Escríbela como 08:10 (24 horas).');
+    if (at && hour !== at.slice(11, 16)) await moveMarker(db, markerId, `${at.slice(0, 10)} ${hour}:00`);
     await labelMarker(db, markerId, chosen, note.trim() || null);
     router.back();
   };
@@ -83,6 +99,15 @@ export default function MarcadorScreen() {
           ))}
         </View>
       </View>
+
+      <Field
+        label="Hora exacta (si fue antes, escríbela)"
+        value={hourText}
+        onChangeText={setHourText}
+        placeholder="08:10"
+        keyboardType="numbers-and-punctuation"
+        maxLength={5}
+      />
 
       <SectionLabel>¿Qué fue?</SectionLabel>
       <View style={s.grid}>

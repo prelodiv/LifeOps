@@ -94,8 +94,10 @@ function date(args: Record<string, unknown>, key: string): string {
 function time(args: Record<string, unknown>, key: string): string | null {
   const v = str(args, key, false);
   if (v == null) return null;
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new ToolArgError(`"${key}" debe ser una hora HH:MM.`);
-  return v;
+  // El modelo a veces manda "8:10" o "08:10:00": se normaliza a "08:10" en vez de fallar.
+  const m = v.match(/^(\d{1,2}):([0-5]\d)(?::\d{2})?$/);
+  if (!m || Number(m[1]) > 23) throw new ToolArgError(`"${key}" debe ser una hora HH:MM.`);
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
 }
 
 /** Busca una deuda por nombre aproximado ("rappi", "claro 1", "steven"). */
@@ -351,11 +353,11 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'registrar_actividad',
     description:
-      'Registra algo que el usuario hizo, con hora de inicio y fin: gym, jugar LoL, diarias de Genshin, estudiar, buscar trabajo, ir al trabajo, ver TikTok, dormir, etc. Úsala para todo lo que cuente de su día.',
+      'Registra algo que el usuario hizo, con hora de inicio y fin: jugar LoL, diarias de Genshin, estudiar, buscar trabajo, ver TikTok, etc. NO la uses para salir/llegar al trabajo, a casa o al gym, despertarse o dormirse: eso va con registrar_marcador (un marcador por cada momento).',
     parameters: {
       type: 'object',
       properties: {
-        actividad: { type: 'string', description: 'Qué hizo, corto: "LoL", "Gym", "Diarias de Genshin", "Ida al trabajo".' },
+        actividad: { type: 'string', description: 'Qué hizo, corto: "LoL", "Diarias de Genshin", "Estudiar".' },
         categoria: { type: 'string', description: 'Categoría.', enum: ACTIVITY_CATEGORIES },
         fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' },
         inicio: { type: 'string', description: 'HH:MM.' },
@@ -561,7 +563,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'cronometro',
-    description: 'Empieza o termina de medir una actividad (ir al trabajo, volver, gym...).',
+    description:
+      'Cronómetro EN VIVO: solo cuando el usuario dice "empiezo ya" / "ya terminé" algo que está midiendo ahora mismo. Si cuenta que salió o llegó (al trabajo, a casa, al gym) o da una hora, NO uses esta: usa registrar_marcador.',
     parameters: {
       type: 'object',
       properties: {

@@ -27,6 +27,13 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] Salud: botón "Hablar con El Sistema" que abre el chat en modo coach de salud
 - [x] IA: modos Ahorro/Equilibrado/Potente con modelo por tarea, tabla local de calorías, estimar calorías por foto, corregir y borrar registros, reseñas desde el chat, probar conexión
 
+## Arreglos (27 nov 2026)
+
+- [x] Agenda › Hoy ahora muestra los marcadores del día y la duración del tramo (ej. "Ida al trabajo · 30 min")
+- [x] Marcador manual: se puede escribir la hora exacta (marcar "salí a las 8:10" después)
+- [x] IA: horas tipo "8:10" ya no fallan; trayectos van siempre con marcadores (no con actividad/cronómetro); no dice "quedó" si falló
+- [x] Voz: muestra el error real de grabación/transcripción en vez de "no hay conexión"
+
 ## Siguiente
 
 ### Estadísticas
@@ -52,6 +59,9 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 - [ ] Pasos: leer la notificación de Honor Health ("7242/8000 pasos") con el lector que ya existe
 - [ ] Sueño: estadística con los marcadores "Me fui a dormir" / "Me desperté" (ya existen) y gráfica en Status
 - [ ] Si algún día Honor soporta Health Connect: integrarlo (pasos, sueño por etapas, ritmo cardíaco)
+
+### Metas
+- [ ] Metas de vida/sueños: ej. ir a Japón, cambiar de moto, visitar cierto lugar (Deivid define el detalle de la feature)
 
 ### Biblioteca (para el blog)
 - [ ] Buscar portadas automáticamente por título
