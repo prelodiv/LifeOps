@@ -46,6 +46,32 @@ export async function seedDatabase(db: SQLiteDatabase): Promise<void> {
 }
 
 /** Carga eventos del archivo de datos una sola vez por lote, también en bases ya existentes. */
+/** Cuadra saldos (cuenta principal y deudas) al valor que dijo Deivid. Una vez por lote. */
+export async function seedBalancesOnce(db: SQLiteDatabase): Promise<void> {
+  const batch = seedData.balancesBatch;
+  if (!batch || !seedData.balances) return;
+  const done = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'seeded_balances'");
+  if (done?.value === batch) return;
+  await db.withTransactionAsync(async () => {
+    const b = seedData.balances!;
+    if (b.account != null) await db.runAsync('UPDATE accounts SET balance = ? WHERE id = (SELECT id FROM accounts ORDER BY id LIMIT 1)', b.account);
+    for (const d of b.debts ?? []) {
+      await db.runAsync(
+        `UPDATE debts SET balance = ?, original_amount = MAX(original_amount, ?)
+         WHERE id = (SELECT id FROM debts WHERE closed_at IS NULL AND (lower(name) = lower(?) OR lower(creditor) LIKE '%' || lower(?) || '%') ORDER BY id LIMIT 1)`,
+        d.balance,
+        d.balance,
+        d.name,
+        d.name,
+      );
+    }
+    await db.runAsync(
+      "INSERT INTO settings (key, value) VALUES ('seeded_balances', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      batch,
+    );
+  });
+}
+
 export async function seedEventsOnce(db: SQLiteDatabase): Promise<void> {
   const batch = seedData.eventsBatch;
   if (!batch || !seedData.events?.length) return;

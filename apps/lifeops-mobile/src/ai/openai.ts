@@ -3,6 +3,7 @@
 // Riesgo aceptado para v1 personal: la clave está en el teléfono. Mitigación: proyecto propio
 // en OpenAI con límite duro de gasto. Siguiente paso: moverla al servicio "AI Orchestrator".
 
+import { File } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 
 import { TOOLS } from './tools';
@@ -30,8 +31,10 @@ export interface ModelTurn {
   usage: { input: number; output: number };
 }
 
+export type InputPart = { type: 'input_text'; text: string } | { type: 'input_image'; image_url: string; detail: 'auto' | 'low' | 'high' };
+
 type InputItem =
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string | InputPart[] }
   | { type: 'function_call_output'; call_id: string; output: string };
 
 const TOOL_SCHEMAS = TOOLS.map((t) => ({
@@ -151,8 +154,9 @@ export async function transcribe(uri: string): Promise<string> {
   const fileUri = uri.startsWith('file://') || uri.startsWith('content://') ? uri : `file://${uri}`;
   for (const model of candidates) {
     const form = new FormData();
-    // Patrón de React Native para adjuntar un archivo local en multipart/form-data.
-    form.append('file', { uri: fileUri, name: 'nota.m4a', type: 'audio/m4a' } as unknown as Blob);
+    // El fetch de Expo (SDK 58) no acepta el patrón viejo de RN { uri, name, type }:
+    // falla con "Unsupported FormDataPart implementation". El File de expo-file-system sí (tiene bytes()).
+    form.append('file', new File(fileUri) as unknown as Blob);
     form.append('model', model);
     form.append('language', 'es');
     // El "prompt" le da al modelo el vocabulario y el acento: sin esto inventa nombres propios y jerga.

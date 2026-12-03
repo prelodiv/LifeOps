@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { buildInstructions } from '@/ai/instructions';
@@ -33,7 +34,7 @@ import { useLoader } from '@/ui/use-loader';
 import { C, glow, GRADIENT, SKEW, T, UNSKEW } from '@/ui/theme';
 
 type Msg =
-  | { id: number; role: 'user'; text: string }
+  | { id: number; role: 'user'; text: string; photo?: string }
   | { id: number; role: 'assistant'; text: string; traceId: number | null; rating?: 1 | -1 }
   | { id: number; role: 'action'; text: string; ok: boolean }
   | { id: number; role: 'error'; text: string };
@@ -106,6 +107,8 @@ export default function AsistenteScreen() {
   const scroll = useRef<ScrollViewInstance>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState(pregunta ?? '');
+  // Foto adjunta al próximo mensaje (plato, captura de Honor Health, recibo, póster...).
+  const [photo, setPhoto] = useState<{ uri: string; b64: string; mime: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const previousId = useRef<string | null>(null);
@@ -350,18 +353,39 @@ export default function AsistenteScreen() {
     }
   };
 
+  const pickPhoto = () => {
+    const open = async (source: 'camera' | 'library') => {
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) return Alert.alert('Sin cámara', 'Dale permiso de cámara a LiveOps en Ajustes de Android.');
+      }
+      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.5, base64: true };
+      const r = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      const a = r.assets?.[0];
+      if (!r.canceled && a?.base64) setPhoto({ uri: a.uri, b64: a.base64, mime: a.mimeType ?? 'image/jpeg' });
+    };
+    Alert.alert('Foto para Saiky', 'Un plato, una captura de Honor Health, un recibo, un póster…', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Galería', onPress: () => void open('library') },
+      { text: 'Cámara', onPress: () => void open('camera') },
+    ]);
+  };
+
   const send = (spoken?: string) => {
-    const t = (spoken ?? text).trim();
-    if (!t || busy || pending) return;
+    const typed = (spoken ?? text).trim();
+    const pic = photo;
+    if ((!typed && !pic) || busy || pending) return;
+    const t = typed || 'Mira esta imagen.';
     if (spoken == null) setText('');
-    push({ role: 'user', text: t });
-    currentTask.current = taskForMessage(t);
+    setPhoto(null);
+    push({ role: 'user', text: typed, photo: pic?.uri });
+    currentTask.current = pic ? 'vision' : taskForMessage(t);
     void guard(async () => {
       traceId.current = await startTrace(db, 'chat', t, currentTask.current);
       await detectImplicitFeedback(db, traceId.current, t);
 
       // Camino rápido: comandos simples se ejecutan sin IA (gratis, instantáneo). Ver src/ai/quick-commands.ts.
-      const quick = parseQuickCommand(t, new Date());
+      const quick = pic ? null : parseQuickCommand(t, new Date());
       if (quick) {
         const t0 = clock();
         const pad = (n: number) => String(n).padStart(2, '0');
@@ -388,7 +412,17 @@ export default function AsistenteScreen() {
       }
 
       await checkBudget();
-      const turn = await tracedCall(0, [{ role: 'user', content: t }]);
+      const turn = await tracedCall(0, [
+        {
+          role: 'user',
+          content: pic
+            ? [
+                { type: 'input_text', text: t },
+                { type: 'input_image', image_url: `data:${pic.mime};base64,${pic.b64}`, detail: 'auto' },
+              ]
+            : t,
+        },
+      ]);
       await handleTurn(turn, 0);
     });
   };
@@ -473,7 +507,8 @@ export default function AsistenteScreen() {
           {messages.map((m) =>
             m.role === 'user' ? (
               <View key={m.id} style={[s.bubble, s.user]}>
-                <Text style={[T.body, { color: C.text }]}>{m.text}</Text>
+                {m.photo ? <Image source={{ uri: m.photo }} style={{ width: 180, height: 180, marginBottom: m.text ? 6 : 0 }} resizeMode="cover" /> : null}
+                {m.text ? <Text style={[T.body, { color: C.text }]}>{m.text}</Text> : null}
               </View>
             ) : m.role === 'assistant' ? (
               <View key={m.id} style={[s.bubble, s.assistant]}>
@@ -564,6 +599,15 @@ export default function AsistenteScreen() {
           {busy ? <Text style={[T.label, { color: C.hot }]}>Saiky está pensando…</Text> : null}
         </ScrollView>
 
+        {photo ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingTop: 8 }}>
+            <Image source={{ uri: photo.uri }} style={{ width: 56, height: 56 }} />
+            <Text style={[T.small, { flex: 1, fontSize: 12 }]}>Foto lista. Escribe o dicta qué quieres que haga con ella, o envíala así.</Text>
+            <Pressable onPress={() => setPhoto(null)} hitSlop={10} accessibilityLabel="Quitar foto">
+              <Ionicons name="close-circle" size={24} color={C.dim} />
+            </Pressable>
+          </View>
+        ) : null}
         <View style={s.inputRow}>
           <TextInput
             value={text}
@@ -574,6 +618,9 @@ export default function AsistenteScreen() {
             multiline
             editable={!pending}
           />
+          <Pressable onPress={pickPhoto} disabled={busy || !!pending} accessibilityLabel="Adjuntar foto" hitSlop={6} style={{ justifyContent: 'center' }}>
+            <Ionicons name={photo ? 'image' : 'camera-outline'} size={24} color={photo ? C.acid : C.dim} />
+          </Pressable>
           <Pressable onPress={toggleMic} disabled={busy || transcribing || !!pending} accessibilityLabel="Dictar">
             <View style={[s.mic, recState.isRecording && s.micOn, (busy || transcribing || !!pending) && { opacity: 0.4 }]}>
               <Ionicons

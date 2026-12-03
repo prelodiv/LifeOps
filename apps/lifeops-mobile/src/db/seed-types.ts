@@ -71,4 +71,7 @@ export interface SeedData {
     finishedOn?: string;
     collection?: string;
   }[];
+  /** Ajuste de saldos que Deivid pide a mano: se aplica UNA vez por lote (no es un pago ni un gasto). */
+  balancesBatch?: string;
+  balances?: { account?: number; debts?: { name: string; balance: number }[] };
 }

@@ -43,6 +43,8 @@ import {
   getBudgets,
   getEventsForDate,
   getMainAccount,
+  setAccountBalance,
+  updateDebt,
   getMonthSpending,
   getMonthSpendingByCategory,
   getOpenActivities,
@@ -806,6 +808,56 @@ export const TOOLS: ToolDef[] = [
         description: str(a, 'descripcion', false),
         category: str(a, 'categoria', false),
       });
+    },
+  },
+  {
+    name: 'ajustar_saldo_deuda',
+    description:
+      'Corrige el saldo pendiente de una deuda al valor EXACTO que dice el usuario (ej. "lo que debo en Rappi ahora es 1.250.000"). ' +
+      'No es un pago: para abonos usa registrar_pago_deuda. Usa listar_deudas si dudas del nombre.',
+    parameters: {
+      type: 'object',
+      properties: {
+        deuda: { type: 'string', description: 'Nombre o acreedor de la deuda (ej. "rappi").' },
+        saldo: { type: 'integer', description: 'Saldo nuevo en pesos (0 si ya quedó en ceros).' },
+      },
+      required: ['deuda', 'saldo'],
+    },
+    writes: true,
+    summarize: (a) => `Saldo de la deuda "${a.deuda}" → ${cop(Number(a.saldo))}`,
+    run: async (db, a) => {
+      const saldo = Number(a.saldo);
+      if (!Number.isSafeInteger(saldo) || saldo < 0) throw new ToolArgError('"saldo" debe ser un entero en pesos (0 o más).');
+      const d = await findDebt(db, str(a, 'deuda')!);
+      await updateDebt(db, d.id, {
+        name: d.name,
+        creditor: d.creditor,
+        kind: d.kind,
+        originalAmount: Math.max(d.original_amount, saldo),
+        balance: saldo,
+        installment: d.installment,
+        dueDay: d.due_day,
+        interestNote: d.interest_note,
+        payer: d.payer,
+        notes: d.notes,
+      });
+      return { deuda: d.name, antes: d.balance, ahora: saldo, diferencia: saldo - d.balance };
+    },
+  },
+  {
+    name: 'ajustar_saldo_cuenta',
+    description:
+      'Corrige el saldo actual de la cuenta principal (Bancolombia) al valor EXACTO que dice el usuario (ej. "tengo 830 mil en Bancolombia"). No registra gasto ni ingreso: solo cuadra el saldo.',
+    parameters: { type: 'object', properties: { saldo: { type: 'integer', description: 'Saldo en pesos.' } }, required: ['saldo'] },
+    writes: true,
+    summarize: (a) => `Saldo de la cuenta → ${cop(Number(a.saldo))}`,
+    run: async (db, a) => {
+      const saldo = Number(a.saldo);
+      if (!Number.isSafeInteger(saldo)) throw new ToolArgError('"saldo" debe ser un entero en pesos.');
+      const acc = await getMainAccount(db);
+      if (!acc) throw new ToolArgError('No hay cuenta principal creada.');
+      await setAccountBalance(db, acc.id, saldo);
+      return { cuenta: acc.name, antes: acc.balance, ahora: saldo };
     },
   },
   {

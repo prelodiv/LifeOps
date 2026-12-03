@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { seedChallengesOnce } from './challenges';
-import { seedBodyOnce, seedDatabase, seedEventsOnce, seedGoalsOnce, seedLibraryOnce } from './seed';
+import { seedBalancesOnce, seedBodyOnce, seedDatabase, seedEventsOnce, seedGoalsOnce, seedLibraryOnce } from './seed';
 
 // Migraciones versionadas con PRAGMA user_version.
 // Regla: nunca editar una migración ya instalada en el teléfono; agregar la siguiente.
@@ -387,4 +387,5 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
   await seedGoalsOnce(db);
   await seedLibraryOnce(db);
   await seedChallengesOnce(db);
+  await seedBalancesOnce(db);
 }

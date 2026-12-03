@@ -51,6 +51,8 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] Avatar: silueta que cambia con peso, grasa y músculo reales; vista Inicio / Hoy / Meta, con nivel y título
 - [x] Logros: notificación al desbloquear uno; 15 logros nuevos (colección, metas, peso, Saiky, retos)
 - [x] Retos propios (menú → Retos): diarios o semanales, con racha. Se miden solos: gym, hora de levantarse / dormir / llegar al trabajo, estudio, comidas registradas, calorías en la meta, días sin gastar en salidas, pesarse, abonos a metas, obras terminadas. Manuales: hoja de vida, aprender algo, reto de código (Saiky lo propone)
+- [x] Saiky ajusta saldos: "Rappi quedó en 5,8 millones", "tengo 1,2 millones en Bancolombia" (no inventa pagos ni gastos)
+- [x] Arreglo: la nota de voz fallaba con "Unsupported FormDataPart implementation" (el fetch de Expo SDK 58 no acepta { uri, name, type }); ahora se adjunta el File de expo-file-system
 - [x] Botón "Saiky" en el panel rápido de Android (Ajustes → Saiky en el panel rápido): abre Saiky escuchando, corta solo al quedarte callado y envía
 
 ## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
@@ -60,6 +62,15 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] (3 dic) Botón de Saiky en el panel rápido (abre escuchando)
 - [ ] "Hola Saiky": palabra de activación y reconocimiento de mi voz (Picovoice; necesito crear mi AccessKey)
 - [x] (3 dic) Comandos rápidos sin IA: "me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10" → marcador al instante
+- [ ] **Saiky hace TODO lo de la app** (pedido 3 dic). Revisión del 3 dic — acciones de la app que Saiky todavía no tiene:
+  - Deudas: crear deuda nueva (`createDebt`), borrar deuda
+  - Agenda: marcar evento hecho (`toggleEvent`), editar evento (`updateEvent`), borrar evento; bloques de rutina diaria (`addRoutineBlock` / `deleteRoutineBlock`)
+  - Lector: listar movimientos detectados pendientes y confirmarlos / ignorarlos (`ignoreNotification`)
+  - Salud: rutinas de ejercicio (`saveExerciseRoutine` / borrar), borrar medida corporal
+  - Colección / Metas / Retos: borrar obra, meta, paso, abono; pausar / borrar reto; deshacer marca de reto
+  - Ajustes: límites mensuales (comida, salidas), meta de calorías, modo de IA
+  - Idea: ampliar `borrar_registro` con todos esos tipos en vez de una herramienta por cada borrado
+- [ ] **Orquestador con etiquetas (fase 2)**: cada herramienta lleva tags (plata, agenda, salud, coleccion, metas, retos, ajustes); un router (reglas + IA barata si hay duda) elige qué grupos mandar al modelo en cada mensaje → menos tokens y menos errores de herramienta. Guardar los tags elegidos en la traza y verlos por tag en el Laboratorio
 - [ ] Fase 2: router de intención con IA barata + herramientas por grupo
 - [ ] Fase 3: evals con frases doradas sacadas de las trazas
 
@@ -75,7 +86,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] (2 dic) Calorías de comidas más precisas: foto **+ texto** juntos. Escribir qué fue ("tostadas de miel, Vive 100 Cero, Yox") y/o subir foto, y un botón "Calcular" que estime con ambos
   - Hoy solo con la foto se pasa mucho: ese ejemplo dio 350 kcal y eran ~197
   - Idea técnica: primero buscar cada cosa en la tabla local (`buscar_calorias` / productos de marca), y la foto solo para porciones de lo que no esté
-- [ ] Mandar fotos en el chat (plato, máquina del gym, captura de Honor Health) y que la IA las interprete
+- [x] (3 dic) Mandar fotos en el chat (plato, máquina del gym, captura de Honor Health) y que la IA las interprete
 - [ ] Leer capturas de Honor Health con IA (calorías quemadas, sueño, pasos) mientras no haya integración directa
 - [ ] Estado del sueño con caritas de ánimo (feliz, cansado, triste…) y estadística de sueño + ánimo
 - [ ] Coach de ejercicio y dieta: plan del día sugerido por la IA según peso, meta y lo que ya comió
