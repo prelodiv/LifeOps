@@ -21,6 +21,10 @@ import {
   deleteMeal,
   deleteTransaction,
   saveLibraryItem,
+  getGoals,
+  getGoalDetail,
+  addGoalContribution,
+  toggleGoalStep,
   labelMarker,
   addEvent,
   addMeal,
@@ -262,24 +266,79 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'consultar_metas',
+    description: 'Lista las metas (viajes, moto, peso, deudas, trabajo...) con su avance, estado, de qué dependen y sus pasos pendientes.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    writes: false,
+    summarize: () => 'Consultar metas',
+    run: async (db) => {
+      const goals = await getGoals(db);
+      return Promise.all(
+        goals.map(async (g) => {
+          const detail = await getGoalDetail(db, g.id);
+          return {
+            id: g.id,
+            meta: g.title,
+            estado: g.status,
+            avance_pct: Math.round(g.progress.ratio * 100),
+            avance: g.progress.label,
+            falta: g.progress.remaining,
+            depende_de: g.blockedByTitle,
+            plazo: g.horizon,
+            pasos_pendientes: (detail?.steps ?? []).filter((st) => !st.done).map((st) => ({ id: st.id, paso: st.title })),
+          };
+        }),
+      );
+    },
+  },
+  {
+    name: 'abonar_meta',
+    description: 'Registra un abono (o retiro, con monto negativo) al ahorro de una meta de ahorro. Usa consultar_metas para el id.',
+    parameters: {
+      type: 'object',
+      properties: {
+        meta_id: { type: 'integer', description: 'Id de la meta.' },
+        monto: { type: 'integer', description: 'Pesos. Negativo = retiro.' },
+        nota: { type: 'string', description: 'Nota opcional.' },
+      },
+      required: ['meta_id', 'monto'],
+    },
+    writes: true,
+    summarize: (a) => `${Number(a.monto) < 0 ? 'Retiro' : 'Abono'} de $${Math.abs(Number(a.monto)).toLocaleString('es-CO')} a la meta #${a.meta_id}`,
+    run: (db, a) => {
+      const monto = Number(a.monto);
+      if (!Number.isSafeInteger(monto) || monto === 0) throw new ToolArgError('"monto" debe ser un entero distinto de cero.');
+      return addGoalContribution(db, int(a, 'meta_id'), monto, str(a, 'nota', false));
+    },
+  },
+  {
+    name: 'marcar_paso_meta',
+    description: 'Marca (o desmarca) un paso de una meta como hecho. Usa consultar_metas para el id del paso.',
+    parameters: { type: 'object', properties: { paso_id: { type: 'integer', description: 'Id del paso.' } }, required: ['paso_id'] },
+    writes: true,
+    summarize: (a) => `Marcar el paso #${a.paso_id} de una meta`,
+    run: (db, a) => toggleGoalStep(db, int(a, 'paso_id')),
+  },
+  {
     name: 'registrar_resena',
-    description: 'Agrega una película, serie, libro, anime o juego a la biblioteca con calificación y opinión.',
+    description: 'Agrega una película, serie, libro, anime o juego a la Colección con nota (0.0 a 10.0, con un decimal) y opinión.',
     parameters: {
       type: 'object',
       properties: {
         tipo: { type: 'string', description: 'Tipo.', enum: ['pelicula', 'serie', 'libro', 'anime', 'juego', 'otro'] },
         titulo: { type: 'string', description: 'Título.' },
         estado: { type: 'string', description: 'Estado.', enum: ['terminado', 'en_curso', 'pendiente', 'abandonado'] },
-        calificacion: { type: 'integer', description: 'De 1 a 10.' },
+        calificacion: { type: 'number', description: 'Nota de 0.0 a 10.0, un decimal (ej. 7 o 8.5).' },
+        coleccion: { type: 'string', description: 'Colección opcional (ej. "Maratón Hunger Games"). Si no la dice, no la pongas: se agrupa por año.' },
         opinion: { type: 'string', description: 'La opinión del usuario, con sus palabras.' },
       },
       required: ['tipo', 'titulo'],
     },
     writes: true,
-    summarize: (a) => `Biblioteca: ${a.titulo}${a.calificacion ? ` (${a.calificacion}/10)` : ''}`,
+    summarize: (a) => `Colección: ${a.titulo}${a.calificacion != null ? ` (${Number(a.calificacion).toFixed(1)}/10)` : ''}`,
     run: (db, a) => {
-      const rating = a.calificacion == null ? null : int(a, 'calificacion');
-      if (rating != null && rating > 10) throw new ToolArgError('La calificación va de 1 a 10.');
+      const rating = num(a, 'calificacion');
+      if (rating != null && (rating < 0 || rating > 10)) throw new ToolArgError('La nota va de 0.0 a 10.0.');
       const estado = str(a, 'estado', false) ?? 'terminado';
       return saveLibraryItem(db, null, {
         kind: str(a, 'tipo')!,
@@ -289,6 +348,7 @@ export const TOOLS: ToolDef[] = [
         opinion: str(a, 'opinion', false),
         coverUri: null,
         finishedOn: estado === 'terminado' ? toDateKey(new Date()) : null,
+        collection: str(a, 'coleccion', false),
       });
     },
   },

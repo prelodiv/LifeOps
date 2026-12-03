@@ -41,4 +41,34 @@ export interface SeedData {
   /** Medidas corporales históricas (ej. Smart Fit). Se cargan una vez por lote. */
   bodyBatch?: string;
   body?: { date: string; weightKg: number; fatKg?: number; leanKg?: number; muscleKg?: number; waterL?: number; bmi?: number }[];
+  /** Metas iniciales. `key` sirve solo para que una meta diga de cuál depende (blockedBy). */
+  goalsBatch?: string;
+  goals?: {
+    key: string;
+    title: string;
+    category: 'viaje' | 'moto' | 'cuerpo' | 'deudas' | 'trabajo' | 'hogar' | 'otro';
+    tracking: 'ahorro' | 'peso' | 'deudas' | 'pasos';
+    targetAmount?: number;
+    startValue?: number;
+    targetValue?: number;
+    horizon?: string;
+    targetDate?: string;
+    why?: string;
+    notes?: string;
+    status?: 'activa' | 'en_espera';
+    blockedBy?: string;
+    steps?: string[];
+  }[];
+  /** Obras de la colección que se cargan una vez por lote. coverUrl puede ser de internet. */
+  libraryBatch?: string;
+  library?: {
+    kind: 'pelicula' | 'serie' | 'libro' | 'juego' | 'anime' | 'otro';
+    title: string;
+    status?: 'terminado' | 'en_curso' | 'pendiente' | 'abandonado';
+    rating?: number;
+    opinion?: string;
+    coverUrl?: string;
+    finishedOn?: string;
+    collection?: string;
+  }[];
 }

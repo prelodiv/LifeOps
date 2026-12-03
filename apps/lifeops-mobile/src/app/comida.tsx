@@ -7,8 +7,10 @@ import { useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 
 import { addSpend, getSpentUsd, modelFor } from '@/ai/models';
-import { AiError, DEFAULT_BUDGET_USD, estimateMealFromPhoto } from '@/ai/openai';
-import { addMeal, getExerciseKcalForDate, getKcalForDate, getKcalGoal, getSetting, nowLocalIso, toDateKey } from '@/db/repo';
+import { AiError, DEFAULT_BUDGET_USD, estimateMeal, type MealEstimate } from '@/ai/openai';
+import { countAction } from '@/ai/feedback-cadence';
+import { endTrace, rateTrace, recordModelCall, startTrace } from '@/ai/telemetry';
+import { addMeal, getExerciseKcalForDate, getKcalForDate, getKcalGoal, getSetting, nowLocalIso, setSetting, toDateKey } from '@/db/repo';
 import { findFoods } from '@/domain/foods';
 import { parseCopInput } from '@/domain/money';
 import { Btn, Chip, Field, Screen } from '@/ui/components';
@@ -49,6 +51,8 @@ export default function ComidaScreen() {
   const [type, setType] = useState(guessType(now.getHours()));
   const [description, setDescription] = useState('');
   const [calories, setCalories] = useState('');
+  const [context, setContext] = useState('');
+  const [estimateInfo, setEstimateInfo] = useState<MealEstimate | null>(null);
 
   const pick = async (source: 'camera' | 'library') => {
     try {
@@ -76,19 +80,44 @@ export default function ComidaScreen() {
   };
 
   const estimate = async () => {
-    if (!photoB64) return Alert.alert('Sin foto', 'Toma la foto primero.');
+    if (!photoB64 && !description.trim() && !context.trim())
+      return Alert.alert('Falta algo', 'Toma una foto o escribe qué comiste para que la IA calcule.');
     setEstimating(true);
+    const trace = await startTrace(db, 'comida', [description, context].filter((x) => x.trim()).join(' · ') || (photoB64 ? '(solo foto)' : null), photoB64 ? 'foto' : 'texto');
+    const t0 = Date.now();
+    let usedModel = 'vision';
     try {
       const budget = Number(await getSetting(db, 'ai_budget_usd', String(DEFAULT_BUDGET_USD))) || DEFAULT_BUDGET_USD;
       if ((await getSpentUsd(db)) >= budget) throw new AiError(`Llegaste al tope de US$${budget}.`);
       const model = await modelFor(db, 'vision');
-      const { result, usage } = await estimateMealFromPhoto(model, photoB64, description);
+      usedModel = model;
+      const typeLabel = TYPES.find((t) => t.value === type)?.label ?? null;
+      const { result, usage } = await estimateMeal(model, { photoB64, description, context, mealType: typeLabel });
       await addSpend(db, model, usage);
+      await recordModelCall(db, trace, { step: 0, model, usage, latencyMs: Date.now() - t0, ok: true });
+      await endTrace(db, trace, result ? 'ok' : 'error', {
+        finalText: result ? `${result.descripcion} · ${result.calorias} kcal (${result.confianza})` : null,
+        error: result ? null : 'Respuesta sin estimación',
+      });
       if (!result) return Alert.alert('No pude estimar', 'Escribe qué es y usa las sugerencias.');
       if (!description.trim()) setDescription(result.descripcion);
       setCalories(String(result.calorias));
+      setEstimateInfo(result);
+      const kind = await countAction(db);
+      if (kind === 'quick' && trace != null) {
+        Alert.alert('⚡ ¿Cómo lo hice?', `${result.descripcion} · ${result.calorias} kcal`, [
+          { text: 'Ahora no', style: 'cancel' },
+          { text: 'Power down', onPress: () => void rateTrace(db, trace, -1) },
+          { text: 'Power up', onPress: () => void rateTrace(db, trace, 1) },
+        ]);
+      } else if (kind === 'review') {
+        await setSetting(db, 'saiky_review_pending', '1');
+      }
     } catch (e) {
-      Alert.alert('No se pudo estimar', e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      await recordModelCall(db, trace, { step: 0, model: usedModel, latencyMs: Date.now() - t0, ok: false, error: msg });
+      await endTrace(db, trace, 'error', { error: msg });
+      Alert.alert('No se pudo estimar', msg);
     } finally {
       setEstimating(false);
     }
@@ -172,8 +201,33 @@ export default function ComidaScreen() {
         </View>
       ) : null}
 
-      {photoB64 ? (
-        <Btn label={estimating ? 'Estimando…' : 'Estimar calorías con IA (foto)'} variant="ghost" onPress={estimate} />
+      <Field
+        label="Contexto para la IA (opcional)"
+        value={context}
+        onChangeText={setContext}
+        multiline
+        placeholder="Me comí la mitad · sin arroz · frito en bastante aceite · con una Coca-Cola"
+        hint="Lo que escribas aquí manda sobre lo que se ve en la foto."
+        style={{ minHeight: 70, textAlignVertical: 'top', backgroundColor: C.panelHi, color: C.text, borderWidth: 1, borderColor: C.line, padding: 12, fontSize: 15 }}
+      />
+      <Btn
+        label={estimating ? 'Estimando…' : photoB64 ? 'Calcular calorías con IA (foto + contexto)' : 'Calcular calorías con IA (texto)'}
+        variant="ghost"
+        onPress={estimating ? () => {} : estimate}
+      />
+      {estimateInfo ? (
+        <View style={{ borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, padding: 12, gap: 4 }}>
+          <Text style={[T.label, { color: C.acid }]}>Desglose de la IA · confianza {estimateInfo.confianza}</Text>
+          {estimateInfo.items.map((it, i) => (
+            <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={[T.small, { color: C.text, flex: 1 }]}>
+                {it.nombre} · {it.porcion}
+              </Text>
+              <Text style={[T.small, { color: C.acid, fontWeight: '900' }]}>{it.kcal}</Text>
+            </View>
+          ))}
+          {estimateInfo.supuestos ? <Text style={[T.small, { fontSize: 11, marginTop: 4 }]}>Supuse: {estimateInfo.supuestos}</Text> : null}
+        </View>
       ) : null}
 
       <Field

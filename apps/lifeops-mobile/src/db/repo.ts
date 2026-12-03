@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { suggestedGoalKcal } from '@/domain/calories';
 import { parseNotification } from '@/domain/notification-parser';
+import { formatCop } from '@/domain/money';
 
 import type {
   Account,
@@ -649,17 +650,21 @@ export async function syncAchievements(db: SQLiteDatabase, unlockedKeys: string[
 export const getUnlockedAchievements = (db: SQLiteDatabase) =>
   db.getAllAsync<{ key: string; unlocked_at: string }>('SELECT * FROM achievements ORDER BY unlocked_at DESC');
 
-// ─── Biblioteca ──────────────────────────────────────────────────────────────
+// ─── Colección (antes Biblioteca) ────────────────────────────────────────────
 
 export interface LibraryItem {
   id: number;
   kind: string;
   title: string;
   status: string;
+  /** Nota de 0.0 a 10.0 (un decimal). */
   rating: number | null;
   opinion: string | null;
+  /** Ruta local (file://) o, mientras no se ha descargado, la URL del póster. */
   cover_uri: string | null;
   finished_on: string | null;
+  /** Colección libre ("Maratón Hunger Games"). Si es null, la obra se agrupa por año. */
+  collection: string | null;
   created_at: string;
 }
 
@@ -671,45 +676,362 @@ export interface LibraryInput {
   opinion: string | null;
   coverUri: string | null;
   finishedOn: string | null;
+  collection: string | null;
 }
 
-export const getLibrary = (db: SQLiteDatabase, kind: string | null) =>
-  kind
-    ? db.getAllAsync<LibraryItem>('SELECT * FROM library_items WHERE kind = ? ORDER BY COALESCE(finished_on, created_at) DESC', kind)
-    : db.getAllAsync<LibraryItem>('SELECT * FROM library_items ORDER BY COALESCE(finished_on, created_at) DESC');
+/** Redondea a un decimal y valida el rango 0.0–10.0. */
+export function normalizeRating(value: number | null): number | null {
+  if (value == null) return null;
+  if (!Number.isFinite(value) || value < 0 || value > 10) throw new Error('La nota va de 0.0 a 10.0.');
+  return Math.round(value * 10) / 10;
+}
+
+/** Año de la obra: cuándo se terminó o, si no, cuándo se agregó. */
+export const itemYear = (i: Pick<LibraryItem, 'finished_on' | 'created_at'>) => (i.finished_on ?? i.created_at).slice(0, 4);
+
+export const getLibrary = (db: SQLiteDatabase) =>
+  db.getAllAsync<LibraryItem>('SELECT * FROM library_items ORDER BY COALESCE(finished_on, created_at) DESC, id DESC');
 
 export const getLibraryItem = (db: SQLiteDatabase, id: number) =>
   db.getFirstAsync<LibraryItem>('SELECT * FROM library_items WHERE id = ?', id);
 
+export const getCollections = async (db: SQLiteDatabase) =>
+  (
+    await db.getAllAsync<{ collection: string }>(
+      'SELECT collection FROM library_items WHERE collection IS NOT NULL GROUP BY collection ORDER BY MAX(created_at) DESC',
+    )
+  ).map((r) => r.collection);
+
 export async function saveLibraryItem(db: SQLiteDatabase, id: number | null, i: LibraryInput): Promise<number> {
+  const rating = normalizeRating(i.rating);
+  const collection = i.collection?.trim() || null;
   if (id == null) {
     const r = await db.runAsync(
-      'INSERT INTO library_items (kind, title, status, rating, opinion, cover_uri, finished_on) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO library_items (kind, title, status, rating, opinion, cover_uri, finished_on, collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       i.kind,
       i.title,
       i.status,
-      i.rating,
+      rating,
       i.opinion,
       i.coverUri,
       i.finishedOn,
+      collection,
     );
     return r.lastInsertRowId;
   }
   await db.runAsync(
-    'UPDATE library_items SET kind = ?, title = ?, status = ?, rating = ?, opinion = ?, cover_uri = ?, finished_on = ? WHERE id = ?',
+    'UPDATE library_items SET kind = ?, title = ?, status = ?, rating = ?, opinion = ?, cover_uri = ?, finished_on = ?, collection = ? WHERE id = ?',
     i.kind,
     i.title,
     i.status,
-    i.rating,
+    rating,
     i.opinion,
     i.coverUri,
     i.finishedOn,
+    collection,
     id,
   );
   return id;
 }
 
+export const setLibraryCover = (db: SQLiteDatabase, id: number, uri: string) =>
+  db.runAsync('UPDATE library_items SET cover_uri = ? WHERE id = ?', uri, id);
+
 export const deleteLibraryItem = (db: SQLiteDatabase, id: number) => db.runAsync('DELETE FROM library_items WHERE id = ?', id);
+
+/** Conteo por tipo de lo terminado en un año: "¿cuántas películas vi en 2026?". */
+export async function getYearSummary(db: SQLiteDatabase, year: string) {
+  const rows = await db.getAllAsync<{ kind: string; n: number; avg: number | null }>(
+    `SELECT kind, COUNT(*) AS n, AVG(rating) AS avg FROM library_items
+     WHERE status = 'terminado' AND substr(COALESCE(finished_on, created_at), 1, 4) = ?
+     GROUP BY kind ORDER BY n DESC`,
+    year,
+  );
+  return rows;
+}
+
+// ─── Metas ───────────────────────────────────────────────────────────────────
+
+export type GoalCategory = 'viaje' | 'moto' | 'cuerpo' | 'deudas' | 'trabajo' | 'hogar' | 'otro';
+export type GoalTracking = 'ahorro' | 'peso' | 'deudas' | 'pasos';
+export type GoalStatus = 'activa' | 'en_espera' | 'lograda' | 'descartada';
+
+export interface Goal {
+  id: number;
+  title: string;
+  category: GoalCategory;
+  tracking: GoalTracking;
+  target_amount: number | null;
+  start_value: number | null;
+  target_value: number | null;
+  horizon: string | null;
+  target_date: string | null;
+  why: string | null;
+  notes: string | null;
+  status: GoalStatus;
+  blocked_by: number | null;
+  sort: number;
+  created_at: string;
+  achieved_at: string | null;
+}
+
+export interface GoalStep {
+  id: number;
+  goal_id: number;
+  title: string;
+  done: number;
+  done_at: string | null;
+  sort: number;
+}
+
+export interface GoalContribution {
+  id: number;
+  goal_id: number;
+  amount: number;
+  at: string;
+  note: string | null;
+}
+
+/** Avance calculado de una meta: ratio 0–1 más los números para mostrar. */
+export interface GoalProgress {
+  ratio: number;
+  current: number;
+  target: number;
+  /** Texto corto: "$3.000.000 de $28.000.000", "103,4 → 90 kg", "2 de 7 pasos". */
+  label: string;
+  /** Lo que falta, en palabras. */
+  remaining: string;
+}
+
+export interface GoalView extends Goal {
+  progress: GoalProgress;
+  stepsDone: number;
+  stepsTotal: number;
+  blockedByTitle: string | null;
+}
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const fmtKg = (kg: number) => `${kg.toFixed(1).replace('.', ',').replace(',0', '')} kg`;
+
+function computeProgress(
+  g: Goal,
+  ctx: { saved: number; stepsDone: number; stepsTotal: number; weight: number | null; myDebt: number; myOriginalDebt: number },
+): GoalProgress {
+  switch (g.tracking) {
+    case 'ahorro': {
+      const target = g.target_amount ?? 0;
+      return {
+        ratio: target > 0 ? clamp01(ctx.saved / target) : 0,
+        current: ctx.saved,
+        target,
+        label: `${formatCop(ctx.saved)} de ${formatCop(target)}`,
+        remaining: target > ctx.saved ? `Faltan ${formatCop(target - ctx.saved)}` : '¡Ahorro completo!',
+      };
+    }
+    case 'peso': {
+      const start = g.start_value ?? ctx.weight ?? 0;
+      const target = g.target_value ?? start;
+      const now = ctx.weight ?? start;
+      const total = start - target;
+      return {
+        ratio: total !== 0 ? clamp01((start - now) / total) : 0,
+        current: now,
+        target,
+        label: `${fmtKg(start)} → ${fmtKg(now)} · meta ${fmtKg(target)}`,
+        remaining: now > target ? `Faltan ${fmtKg(now - target)}` : '¡Meta de peso lograda!',
+      };
+    }
+    case 'deudas': {
+      // Sin punto de partida propio, se mide igual que Cartera: saldo actual contra los montos originales.
+      const start = g.start_value ?? ctx.myOriginalDebt;
+      return {
+        ratio: start > 0 ? clamp01(1 - ctx.myDebt / start) : 0,
+        current: ctx.myDebt,
+        target: 0,
+        label: `Debes ${formatCop(ctx.myDebt)}`,
+        remaining: ctx.myDebt > 0 ? `Pagado ${formatCop(Math.max(0, start - ctx.myDebt))} de ${formatCop(start)}` : '¡Sin deudas!',
+      };
+    }
+    default:
+      return {
+        ratio: ctx.stepsTotal > 0 ? ctx.stepsDone / ctx.stepsTotal : 0,
+        current: ctx.stepsDone,
+        target: ctx.stepsTotal,
+        label: `${ctx.stepsDone} de ${ctx.stepsTotal} pasos`,
+        remaining: ctx.stepsTotal - ctx.stepsDone > 0 ? `Faltan ${ctx.stepsTotal - ctx.stepsDone} pasos` : ctx.stepsTotal ? '¡Todos los pasos hechos!' : 'Agrega pasos',
+      };
+  }
+}
+
+async function goalContext(db: SQLiteDatabase) {
+  const [weight, debts, saved, steps] = await Promise.all([
+    db.getFirstAsync<{ weight_kg: number | null }>('SELECT weight_kg FROM body_metrics WHERE weight_kg IS NOT NULL ORDER BY measured_at DESC LIMIT 1'),
+    db.getAllAsync<{ balance: number; original_amount: number }>("SELECT balance, original_amount FROM debts WHERE closed_at IS NULL AND payer = 'me'"),
+    db.getAllAsync<{ goal_id: number; total: number }>('SELECT goal_id, SUM(amount) AS total FROM goal_contributions GROUP BY goal_id'),
+    db.getAllAsync<{ goal_id: number; done: number; total: number }>('SELECT goal_id, SUM(done) AS done, COUNT(*) AS total FROM goal_steps GROUP BY goal_id'),
+  ]);
+  return {
+    weight: weight?.weight_kg ?? null,
+    myDebt: debts.reduce((s, d) => s + d.balance, 0),
+    myOriginalDebt: debts.reduce((s, d) => s + Math.max(d.original_amount, d.balance), 0),
+    saved: new Map(saved.map((r) => [r.goal_id, r.total])),
+    steps: new Map(steps.map((r) => [r.goal_id, r])),
+  };
+}
+
+function toView(g: Goal, ctx: Awaited<ReturnType<typeof goalContext>>, titles: Map<number, string>): GoalView {
+  const st = ctx.steps.get(g.id);
+  const stepsDone = st?.done ?? 0;
+  const stepsTotal = st?.total ?? 0;
+  return {
+    ...g,
+    stepsDone,
+    stepsTotal,
+    blockedByTitle: g.blocked_by != null ? (titles.get(g.blocked_by) ?? null) : null,
+    progress: computeProgress(g, { ...ctx, saved: ctx.saved.get(g.id) ?? 0, stepsDone, stepsTotal }),
+  };
+}
+
+export async function getGoals(db: SQLiteDatabase): Promise<GoalView[]> {
+  const [goals, ctx] = await Promise.all([db.getAllAsync<Goal>('SELECT * FROM goals ORDER BY sort, id'), goalContext(db)]);
+  const titles = new Map(goals.map((g) => [g.id, g.title]));
+  return goals.map((g) => toView(g, ctx, titles));
+}
+
+export async function getGoalDetail(db: SQLiteDatabase, id: number) {
+  const goal = await db.getFirstAsync<Goal>('SELECT * FROM goals WHERE id = ?', id);
+  if (!goal) return null;
+  const [ctx, steps, contributions, blocker] = await Promise.all([
+    goalContext(db),
+    db.getAllAsync<GoalStep>('SELECT * FROM goal_steps WHERE goal_id = ? ORDER BY sort, id', id),
+    db.getAllAsync<GoalContribution>('SELECT * FROM goal_contributions WHERE goal_id = ? ORDER BY at DESC, id DESC', id),
+    goal.blocked_by != null ? db.getFirstAsync<{ id: number; title: string }>('SELECT id, title FROM goals WHERE id = ?', goal.blocked_by) : null,
+  ]);
+  const titles = new Map<number, string>(blocker ? [[blocker.id, blocker.title]] : []);
+  return { goal: toView(goal, ctx, titles), steps, contributions };
+}
+
+export interface GoalInput {
+  title: string;
+  category: GoalCategory;
+  tracking: GoalTracking;
+  targetAmount: number | null;
+  startValue: number | null;
+  targetValue: number | null;
+  horizon: string | null;
+  targetDate: string | null;
+  why: string | null;
+  notes: string | null;
+  blockedBy: number | null;
+}
+
+export async function saveGoal(db: SQLiteDatabase, id: number | null, g: GoalInput, newSteps: string[] = []): Promise<number> {
+  if (g.tracking === 'ahorro' && !(g.targetAmount && g.targetAmount > 0)) throw new Error('Una meta de ahorro necesita el monto objetivo.');
+  if (g.tracking === 'peso' && g.targetValue == null) throw new Error('Una meta de peso necesita el peso objetivo.');
+  if (id != null && g.blockedBy === id) throw new Error('Una meta no puede depender de sí misma.');
+  let goalId = id;
+  await db.withTransactionAsync(async () => {
+    const values = [
+      g.title,
+      g.category,
+      g.tracking,
+      g.targetAmount,
+      g.startValue,
+      g.targetValue,
+      g.horizon,
+      g.targetDate,
+      g.why,
+      g.notes,
+      g.blockedBy,
+    ] as const;
+    if (goalId == null) {
+      const max = await db.getFirstAsync<{ m: number | null }>('SELECT MAX(sort) AS m FROM goals');
+      const r = await db.runAsync(
+        `INSERT INTO goals (title, category, tracking, target_amount, start_value, target_value, horizon, target_date, why, notes, blocked_by, status, sort)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ...values,
+        g.blockedBy != null ? 'en_espera' : 'activa',
+        (max?.m ?? 0) + 1,
+      );
+      goalId = r.lastInsertRowId;
+    } else {
+      await db.runAsync(
+        `UPDATE goals SET title = ?, category = ?, tracking = ?, target_amount = ?, start_value = ?, target_value = ?, horizon = ?,
+         target_date = ?, why = ?, notes = ?, blocked_by = ? WHERE id = ?`,
+        ...values,
+        goalId,
+      );
+    }
+    for (const step of newSteps.map((x) => x.trim()).filter(Boolean)) {
+      await db.runAsync('INSERT INTO goal_steps (goal_id, title, sort) VALUES (?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM goal_steps WHERE goal_id = ?))', goalId, step, goalId);
+    }
+  });
+  return goalId!;
+}
+
+/**
+ * Lo que las metas piden HOY: el siguiente paso pendiente de cada meta activa,
+ * y las metas cuya fecha objetivo es ese día. Se muestra arriba en Agenda → Hoy.
+ */
+export async function getGoalFocus(db: SQLiteDatabase, dateKey: string) {
+  const [next, due] = await Promise.all([
+    db.getAllAsync<{ goal_id: number; goal_title: string; category: GoalCategory; step_id: number; step_title: string }>(
+      `SELECT g.id AS goal_id, g.title AS goal_title, g.category, s.id AS step_id, s.title AS step_title
+       FROM goals g
+       JOIN goal_steps s ON s.id = (SELECT id FROM goal_steps WHERE goal_id = g.id AND done = 0 ORDER BY sort, id LIMIT 1)
+       WHERE g.status = 'activa'
+       ORDER BY g.sort, g.id`,
+    ),
+    db.getAllAsync<{ id: number; title: string; category: GoalCategory }>(
+      "SELECT id, title, category FROM goals WHERE target_date = ? AND status IN ('activa','en_espera')",
+      dateKey,
+    ),
+  ]);
+  return { next, due };
+}
+
+export const getGoal = (db: SQLiteDatabase, id: number) => db.getFirstAsync<Goal>('SELECT * FROM goals WHERE id = ?', id);
+
+export const setGoalStatus = (db: SQLiteDatabase, id: number, status: GoalStatus) =>
+  db.runAsync(
+    "UPDATE goals SET status = ?, achieved_at = CASE WHEN ? = 'lograda' THEN datetime('now','localtime') ELSE NULL END WHERE id = ?",
+    status,
+    status,
+    id,
+  );
+
+export const deleteGoal = (db: SQLiteDatabase, id: number) => db.runAsync('DELETE FROM goals WHERE id = ?', id);
+
+export const addGoalStep = (db: SQLiteDatabase, goalId: number, title: string) =>
+  db.runAsync(
+    'INSERT INTO goal_steps (goal_id, title, sort) VALUES (?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM goal_steps WHERE goal_id = ?))',
+    goalId,
+    title.trim(),
+    goalId,
+  );
+
+export const toggleGoalStep = (db: SQLiteDatabase, stepId: number) =>
+  db.runAsync(
+    "UPDATE goal_steps SET done = 1 - done, done_at = CASE WHEN done = 0 THEN datetime('now','localtime') ELSE NULL END WHERE id = ?",
+    stepId,
+  );
+
+export const deleteGoalStep = (db: SQLiteDatabase, stepId: number) => db.runAsync('DELETE FROM goal_steps WHERE id = ?', stepId);
+
+/** Abono (positivo) o retiro (negativo) al ahorro de una meta. Pesos enteros. */
+export async function addGoalContribution(db: SQLiteDatabase, goalId: number, amount: number, note: string | null) {
+  if (!Number.isSafeInteger(amount) || amount === 0) throw new Error('El abono debe ser un monto entero distinto de cero.');
+  const goal = await db.getFirstAsync<{ tracking: string }>('SELECT tracking FROM goals WHERE id = ?', goalId);
+  if (!goal) throw new Error('La meta no existe.');
+  if (goal.tracking !== 'ahorro') throw new Error('Solo las metas de ahorro reciben abonos.');
+  if (amount < 0) {
+    const saved = await db.getFirstAsync<{ t: number | null }>('SELECT SUM(amount) AS t FROM goal_contributions WHERE goal_id = ?', goalId);
+    if ((saved?.t ?? 0) + amount < 0) throw new Error('No puedes retirar más de lo ahorrado.');
+  }
+  return db.runAsync('INSERT INTO goal_contributions (goal_id, amount, at, note) VALUES (?, ?, ?, ?)', goalId, amount, nowLocalIso(), note);
+}
+
+export const deleteGoalContribution = (db: SQLiteDatabase, id: number) => db.runAsync('DELETE FROM goal_contributions WHERE id = ?', id);
 
 // ─── Meta de calorías ────────────────────────────────────────────────────────
 

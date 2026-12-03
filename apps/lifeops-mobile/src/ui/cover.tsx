@@ -4,6 +4,8 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 
 import type { LibraryItem } from '@/db/repo';
 
+import { posterSource } from './posters';
+
 import { C, glow } from './theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -17,6 +19,9 @@ export const KIND_META: Record<string, { label: string; icon: IconName; color: s
   otro: { label: 'Otro', icon: 'albums', color: '#9C98CC', gradient: 'linear-gradient(160deg, #2E2B55 0%, #0B0A1A 100%)' },
 };
 
+/** Nota con un decimal: 7 → "7.0", 8.5 → "8.5". */
+export const formatRating = (r: number) => r.toFixed(1);
+
 /** Portada: la foto si existe; si no, una portada generada con el título y el tipo. */
 export function Cover({ item, width }: { item: Pick<LibraryItem, 'title' | 'kind' | 'cover_uri' | 'rating' | 'status'>; width: number }) {
   const meta = KIND_META[item.kind] ?? KIND_META.otro;
@@ -24,7 +29,7 @@ export function Cover({ item, width }: { item: Pick<LibraryItem, 'title' | 'kind
   return (
     <View style={[s.cover, { width, height, borderColor: meta.color, boxShadow: glow(`${meta.color}66`, 14) }]}>
       {item.cover_uri ? (
-        <Image source={{ uri: item.cover_uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <Image source={posterSource(item.cover_uri)} style={StyleSheet.absoluteFill} resizeMode="cover" />
       ) : (
         <View style={[StyleSheet.absoluteFill, { experimental_backgroundImage: meta.gradient, padding: 10, justifyContent: 'space-between' }]}>
           <Ionicons name={meta.icon} size={width * 0.22} color={meta.color} />
@@ -36,7 +41,7 @@ export function Cover({ item, width }: { item: Pick<LibraryItem, 'title' | 'kind
       )}
       {item.rating != null ? (
         <View style={[s.rating, { backgroundColor: meta.color }]}>
-          <Text style={s.ratingText}>{item.rating}</Text>
+          <Text style={s.ratingText}>{formatRating(item.rating)}</Text>
         </View>
       ) : null}
       {item.status === 'en_curso' ? (

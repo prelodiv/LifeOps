@@ -2,31 +2,37 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { buildInstructions } from '@/ai/instructions';
+import { countAction, saveReview } from '@/ai/feedback-cadence';
+import { detectCorrection, detectImplicitFeedback } from '@/ai/implicit-feedback';
 import { addSpend, getSpentUsd, modelFor, taskForMessage, type AiTask } from '@/ai/models';
 import {
   AiError,
   callModel,
   DEFAULT_BUDGET_USD,
   getApiKey,
+  getTranscribeModel,
   testConnection,
   transcribe,
   type FunctionCall,
   type ModelTurn,
 } from '@/ai/openai';
+import { clock, endTrace, rateTrace, recordModelCall, recordToolCall, setTraceText, startTrace, timed } from '@/ai/telemetry';
 import { executeTool, TOOL_BY_NAME } from '@/ai/tools';
 import { getSetting, setSetting } from '@/db/repo';
 import { emitDataChanged } from '@/notifications/bus';
 import { SlashHeader } from '@/ui/components';
+import { QuickFeedbackCard, ReviewCard } from '@/ui/feedback-cards';
 import { useLoader } from '@/ui/use-loader';
 import { C, glow, GRADIENT, SKEW, T, UNSKEW } from '@/ui/theme';
 
 type Msg =
-  | { id: number; role: 'user' | 'assistant'; text: string }
+  | { id: number; role: 'user'; text: string }
+  | { id: number; role: 'assistant'; text: string; traceId: number | null; rating?: 1 | -1 }
   | { id: number; role: 'action'; text: string; ok: boolean }
   | { id: number; role: 'error'; text: string };
 
@@ -35,6 +41,7 @@ type NewMsg = Msg extends infer M ? (M extends Msg ? Omit<M, 'id'> : never) : ne
 
 interface Pending {
   responseId: string;
+  step: number;
   calls: { call: FunctionCall; args: Record<string, unknown>; writes: boolean; summary: string }[];
 }
 
@@ -70,6 +77,19 @@ function parseArgs(raw: string): Record<string, unknown> {
   }
 }
 
+/**
+ * Grabación pensada para dictado, no para música: mono, 16 kHz y la fuente de Android
+ * "voice_recognition" (sin el procesamiento que distorsiona la voz). Archivos más livianos
+ * y mejor transcripción que el preset HIGH_QUALITY (estéreo 44 kHz).
+ */
+const VOICE_PRESET = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 64000,
+  android: { ...RecordingPresets.HIGH_QUALITY.android, audioSource: 'voice_recognition' as const },
+};
+
 export default function AsistenteScreen() {
   const db = useSQLiteContext();
   const { tema } = useLocalSearchParams<{ tema?: string }>();
@@ -80,7 +100,18 @@ export default function AsistenteScreen() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const previousId = useRef<string | null>(null);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  // Traza de observabilidad del mensaje en curso (ver src/ai/telemetry.ts).
+  const traceId = useRef<number | null>(null);
+  // Feedback con cadencia: rápido cada 3–4 acciones, revisión cada 7–8 (src/ai/feedback-cadence.ts).
+  const [ask, setAsk] = useState<{ kind: 'quick' | 'review'; traceId: number | null } | null>(null);
+
+  // Si la revisión tocó en otra pantalla (ej. comida), se muestra al abrir el chat.
+  useEffect(() => {
+    void getSetting(db, 'saiky_review_pending', '0').then((v) => {
+      if (v === '1') setAsk({ kind: 'review', traceId: null });
+    });
+  }, [db]);
+  const recorder = useAudioRecorder(VOICE_PRESET);
   const recState = useAudioRecorderState(recorder);
   const [transcribing, setTranscribing] = useState(false);
 
@@ -115,17 +146,33 @@ export default function AsistenteScreen() {
     if (recState.isRecording) {
       const seconds = Math.ceil((recState.durationMillis ?? 0) / 1000);
       setTranscribing(true);
+      const voiceTrace = await startTrace(db, 'voz', null);
+      const t0 = clock();
       try {
         await recorder.stop();
         const uri = recorder.uri;
         if (!uri) throw new AiError('La grabación no dejó archivo de audio. Intenta de nuevo.');
+        if ((recState.durationMillis ?? 0) < 800) {
+          throw new AiError('La grabación fue muy corta. Toca el micrófono, habla y toca de nuevo para terminar.');
+        }
         await checkBudget();
         const said = await transcribe(uri);
+        await recordModelCall(db, voiceTrace, {
+          step: 0,
+          model: getTranscribeModel() ?? 'gpt-transcribe',
+          audioSeconds: seconds,
+          latencyMs: clock() - t0,
+          ok: true,
+        });
+        await endTrace(db, voiceTrace, said ? 'ok' : 'error', { finalText: said || null, error: said ? null : 'Transcripción vacía' });
         await setSetting(db, 'ai_audio_seconds', String(Number(await getSetting(db, 'ai_audio_seconds', '0')) + seconds));
         await refreshSpend();
         if (said) setText((prev) => (prev ? `${prev} ${said}` : said));
       } catch (e) {
-        push({ role: 'error', text: e instanceof AiError ? e.message : `No se pudo transcribir: ${String(e)}` });
+        const msg = e instanceof AiError ? e.message : `No se pudo transcribir: ${String(e)}`;
+        await recordModelCall(db, voiceTrace, { step: 0, model: getTranscribeModel() ?? 'transcripción', audioSeconds: seconds, latencyMs: clock() - t0, ok: false, error: msg });
+        await endTrace(db, voiceTrace, 'error', { error: msg });
+        push({ role: 'error', text: msg });
       } finally {
         setTranscribing(false);
       }
@@ -140,6 +187,12 @@ export default function AsistenteScreen() {
     } catch (e) {
       push({ role: 'error', text: `No se pudo grabar: ${e instanceof Error ? e.message : String(e)}` });
     }
+  };
+
+  /** Power up / Power down opcional. El feedback implícito (repetición, frustración, corrección) se detecta solo. */
+  const rate = (msgId: number, trace: number, rating: 1 | -1 | null) => {
+    setMessages((prev) => prev.map((x) => (x.id === msgId && x.role === 'assistant' ? { ...x, rating: rating ?? undefined } : x)));
+    void rateTrace(db, trace, rating);
   };
 
   const push = (m: NewMsg) => {
@@ -160,14 +213,39 @@ export default function AsistenteScreen() {
     return currentModel.current;
   };
 
+  /** Llama al modelo midiendo latencia, tokens y errores dentro de la traza actual. */
+  const tracedCall = async (step: number, input: Parameters<typeof callModel>[0]['input']): Promise<ModelTurn> => {
+    const m = await model();
+    const t0 = clock();
+    try {
+      const turn = await callModel({ model: m, instructions: buildInstructions(new Date(), health), input, previousResponseId: previousId.current });
+      await recordModelCall(db, traceId.current, { step, model: m, usage: turn.usage, latencyMs: clock() - t0, ok: true });
+      return turn;
+    } catch (e) {
+      await recordModelCall(db, traceId.current, { step, model: m, latencyMs: clock() - t0, ok: false, error: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
+  };
+
   /** Procesa una respuesta: muestra texto, ejecuta lecturas solas y pide confirmación para escrituras. */
   const handleTurn = async (turn: ModelTurn, step: number): Promise<void> => {
     await trackUsage(turn.usage);
     if (keyStatus !== 'ok') await markKey('ok');
     await refreshSpend();
     previousId.current = turn.responseId;
-    if (turn.text) push({ role: 'assistant', text: turn.text });
-    if (turn.calls.length === 0 || step >= MAX_STEPS) return;
+    if (turn.text) {
+      push({ role: 'assistant', text: turn.text, traceId: traceId.current });
+      await setTraceText(db, traceId.current, turn.text);
+    }
+    if (turn.calls.length === 0 || step >= MAX_STEPS) {
+      await endTrace(db, traceId.current, 'ok');
+      const kind = await countAction(db);
+      if (kind) {
+        setAsk({ kind, traceId: traceId.current });
+        setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
+      }
+      return;
+    }
 
     const calls = turn.calls.map((call) => {
       const tool = TOOL_BY_NAME.get(call.name);
@@ -176,7 +254,7 @@ export default function AsistenteScreen() {
     });
 
     if (calls.some((c) => c.writes)) {
-      setPending({ responseId: turn.responseId, calls });
+      setPending({ responseId: turn.responseId, step, calls });
       return;
     }
     await runCalls(calls, true, step);
@@ -190,9 +268,21 @@ export default function AsistenteScreen() {
       if (c.writes && !accepted) {
         output = { ok: false, error: 'El usuario canceló esta acción.' };
         push({ role: 'action', text: c.summary, ok: false });
+        await recordToolCall(db, traceId.current, { step, tool: c.call.name, args: c.args, writes: true, decision: 'rechazada', ok: null });
       } else {
-        const r = await executeTool(db, c.call.name, c.args);
+        const { value: r, ms } = await timed(() => executeTool(db, c.call.name, c.args));
         output = r;
+        await recordToolCall(db, traceId.current, {
+          step,
+          tool: c.call.name,
+          args: c.args,
+          writes: c.writes,
+          decision: c.writes ? 'aceptada' : 'auto',
+          ok: r.ok,
+          error: r.ok ? null : r.error,
+          latencyMs: ms,
+        });
+        if (r.ok) await detectCorrection(db, traceId.current, c.call.name);
         if (c.writes) {
           wrote = wrote || r.ok;
           push({ role: 'action', text: r.ok ? c.summary : `${c.summary} — ${r.error}`, ok: r.ok });
@@ -203,12 +293,7 @@ export default function AsistenteScreen() {
     if (wrote) emitDataChanged();
 
     await checkBudget();
-    const turn = await callModel({
-      model: await model(),
-      instructions: buildInstructions(new Date(), health),
-      input: outputs,
-      previousResponseId: previousId.current,
-    });
+    const turn = await tracedCall(step + 1, outputs);
     await handleTurn(turn, step + 1);
   };
 
@@ -218,6 +303,7 @@ export default function AsistenteScreen() {
       await fn();
     } catch (e) {
       if (e instanceof AiError && /no es válida/.test(e.message)) await markKey('error');
+      await endTrace(db, traceId.current, 'error', { error: e instanceof Error ? e.message : String(e) });
       push({ role: 'error', text: e instanceof AiError ? e.message : `Algo falló: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setBusy(false);
@@ -231,13 +317,10 @@ export default function AsistenteScreen() {
     push({ role: 'user', text: t });
     currentTask.current = taskForMessage(t);
     void guard(async () => {
+      traceId.current = await startTrace(db, 'chat', t, currentTask.current);
+      await detectImplicitFeedback(db, traceId.current, t);
       await checkBudget();
-      const turn = await callModel({
-        model: await model(),
-        instructions: buildInstructions(new Date(), health),
-        input: [{ role: 'user', content: t }],
-        previousResponseId: previousId.current,
-      });
+      const turn = await tracedCall(0, [{ role: 'user', content: t }]);
       await handleTurn(turn, 0);
     });
   };
@@ -246,10 +329,12 @@ export default function AsistenteScreen() {
     const p = pending;
     if (!p) return;
     setPending(null);
-    void guard(() => runCalls(p.calls, accepted, 1));
+    void guard(() => runCalls(p.calls, accepted, p.step));
   };
 
   const reset = () => {
+    if (pending) void endTrace(db, traceId.current, 'abandonada');
+    traceId.current = null;
     previousId.current = null;
     setMessages([]);
     setPending(null);
@@ -321,6 +406,19 @@ export default function AsistenteScreen() {
             ) : m.role === 'assistant' ? (
               <View key={m.id} style={[s.bubble, s.assistant]}>
                 <Text style={[T.body, { fontWeight: '500', lineHeight: 22 }]}>{m.text}</Text>
+                {m.traceId != null ? (
+                  <View style={{ flexDirection: 'row', gap: 14, marginTop: 6, justifyContent: 'flex-end' }}>
+                    {([1, -1] as const).map((r) => (
+                      <Pressable key={r} hitSlop={8} onPress={() => rate(m.id, m.traceId!, m.rating === r ? null : r)}>
+                        <Ionicons
+                          name={r === 1 ? (m.rating === 1 ? 'flash' : 'flash-outline') : m.rating === -1 ? 'flash-off' : 'flash-off-outline'}
+                          size={16}
+                          color={m.rating === r ? (r === 1 ? C.acid : C.magenta) : C.faint}
+                        />
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             ) : m.role === 'action' ? (
               <View key={m.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -338,6 +436,33 @@ export default function AsistenteScreen() {
               </View>
             ),
           )}
+
+          {ask?.kind === 'quick' ? (
+            <QuickFeedbackCard
+              onRate={(r) => {
+                if (ask.traceId != null) {
+                  const lastAssistant = [...messages].reverse().find((x) => x.role === 'assistant' && x.traceId === ask.traceId);
+                  if (lastAssistant) rate(lastAssistant.id, ask.traceId, r);
+                  else void rateTrace(db, ask.traceId, r);
+                }
+                setAsk(null);
+              }}
+              onSkip={() => setAsk(null)}
+            />
+          ) : null}
+          {ask?.kind === 'review' ? (
+            <ReviewCard
+              onSubmit={(r) => {
+                void saveReview(db, r).then(() => setSetting(db, 'saiky_review_pending', '0'));
+                setAsk(null);
+                push({ role: 'action', text: 'Revisión guardada. Gracias, con esto mejoro.', ok: true });
+              }}
+              onSkip={() => {
+                void setSetting(db, 'saiky_review_pending', '0');
+                setAsk(null);
+              }}
+            />
+          ) : null}
 
           {pending ? (
             <View style={s.pending}>

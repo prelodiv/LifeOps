@@ -1,16 +1,28 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { getLibrary, type LibraryItem } from '@/db/repo';
-import { Chip, Empty, Screen, SlashHeader } from '@/ui/components';
-import { Cover, KIND_META } from '@/ui/cover';
+import { getLibrary, itemYear, type LibraryItem } from '@/db/repo';
+import { Chip, Empty, Panel, Screen, SlashHeader } from '@/ui/components';
+import { Cover, formatRating, KIND_META } from '@/ui/cover';
+import { cachePosters } from '@/ui/posters';
 import { C, glow, T } from '@/ui/theme';
 import { useLoader } from '@/ui/use-loader';
 
 const PER_SHELF = 3;
+const NO_COLLECTION = '__sin__';
+
+/** Plural en español para el conteo: "1 película", "3 series". */
+const PLURAL: Record<string, [string, string]> = {
+  pelicula: ['película', 'películas'],
+  serie: ['serie', 'series'],
+  libro: ['libro', 'libros'],
+  anime: ['anime', 'animes'],
+  juego: ['juego', 'juegos'],
+  otro: ['otra', 'otras'],
+};
 
 function chunk<T>(list: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -18,17 +30,54 @@ function chunk<T>(list: T[], size: number): T[][] {
   return out;
 }
 
-export default function BibliotecaScreen() {
+function daysLeftInYear(now = new Date()): number {
+  const end = new Date(now.getFullYear(), 11, 31);
+  return Math.max(0, Math.round((end.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000));
+}
+
+export default function ColeccionScreen() {
+  const currentYear = String(new Date().getFullYear());
+  const [mode, setMode] = useState<'anio' | 'coleccion'>('anio');
+  const [year, setYear] = useState(currentYear);
+  const [collection, setCollection] = useState<string | null>(null);
   const [kind, setKind] = useState<string | null>(null);
   const { width } = useWindowDimensions();
   const coverWidth = (width - 36 - 2 * 18) / PER_SHELF;
-  const { data } = useLoader((db: SQLiteDatabase) => getLibrary(db, kind), [kind]);
+  const { data, db, reload } = useLoader((database: SQLiteDatabase) => getLibrary(database), []);
+  const items = useMemo(() => data ?? [], [data]);
 
-  const items = data ?? [];
-  const rated = items.filter((i) => i.rating != null);
+  // Los pósters que llegaron como enlace (carga inicial, IA) se bajan al teléfono una sola vez.
+  const caching = useRef(false);
+  useEffect(() => {
+    if (caching.current || !items.some((i) => i.cover_uri?.startsWith('http'))) return;
+    caching.current = true;
+    void cachePosters(db as SQLiteDatabase, items).then((changed) => {
+      caching.current = false;
+      if (changed) void reload();
+    });
+  }, [db, items, reload]);
+
+  const years = useMemo(() => [...new Set([currentYear, ...items.map(itemYear)])].sort().reverse(), [items, currentYear]);
+  const collections = useMemo(() => [...new Set(items.map((i) => i.collection).filter((c): c is string => !!c))], [items]);
+
+  // Primero el grupo (año o colección), después el tipo.
+  const inGroup = items.filter((i) =>
+    mode === 'anio' ? itemYear(i) === year : collection == null ? true : collection === NO_COLLECTION ? !i.collection : i.collection === collection,
+  );
+  const visible = kind ? inGroup.filter((i) => i.kind === kind) : inGroup;
+
+  const finished = inGroup.filter((i) => i.status === 'terminado');
+  const byKind = Object.keys(KIND_META)
+    .map((k) => ({ k, n: finished.filter((i) => i.kind === k).length }))
+    .filter((x) => x.n > 0);
+  const rated = finished.filter((i) => i.rating != null);
   const avg = rated.length ? rated.reduce((s, i) => s + (i.rating ?? 0), 0) / rated.length : null;
-  const reading = items.filter((i) => i.status === 'en_curso');
-  const rest = items.filter((i) => i.status !== 'en_curso');
+  const best = rated.length ? rated.reduce((a, b) => ((b.rating ?? 0) > (a.rating ?? 0) ? b : a)) : null;
+
+  const inProgress = visible.filter((i) => i.status === 'en_curso');
+  const rest = visible.filter((i) => i.status !== 'en_curso');
+
+  const groupName = mode === 'anio' ? year : collection == null ? 'Todo' : collection === NO_COLLECTION ? 'Sin colección' : collection;
 
   const Shelf = ({ row }: { row: LibraryItem[] }) => (
     <View style={{ marginBottom: 26 }}>
@@ -51,15 +100,72 @@ export default function BibliotecaScreen() {
   return (
     <Screen>
       <SlashHeader
-        kicker={`Biblioteca · ${items.length} obra${items.length === 1 ? '' : 's'}${avg ? ` · promedio ${avg.toFixed(1)}` : ''}`}
-        title="Biblioteca"
+        kicker={`Colección · ${items.length} obra${items.length === 1 ? '' : 's'}`}
+        title="Colección"
         menu
         right={
-          <Pressable onPress={() => router.push('/biblioteca/editar')} hitSlop={12} accessibilityLabel="Agregar">
+          <Pressable
+            onPress={() => router.push({ pathname: '/biblioteca/editar', params: mode === 'coleccion' && collection && collection !== NO_COLLECTION ? { collection } : {} })}
+            hitSlop={12}
+            accessibilityLabel="Agregar">
             <Ionicons name="add-circle" size={34} color={C.acid} />
           </Pressable>
         }
       />
+
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Chip label="Por año" selected={mode === 'anio'} onPress={() => setMode('anio')} color={C.hot} />
+        <Chip label="Por colección" selected={mode === 'coleccion'} onPress={() => setMode('coleccion')} color={C.hot} />
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {mode === 'anio' ? (
+          years.map((y) => <Chip key={y} label={y} selected={year === y} onPress={() => setYear(y)} />)
+        ) : (
+          <>
+            <Chip label="Todo" selected={collection == null} onPress={() => setCollection(null)} />
+            {collections.map((c) => (
+              <Chip key={c} label={c} selected={collection === c} onPress={() => setCollection(c)} />
+            ))}
+            <Chip label="Sin colección" selected={collection === NO_COLLECTION} onPress={() => setCollection(NO_COLLECTION)} />
+          </>
+        )}
+      </ScrollView>
+
+      {/* Resumen del grupo: "¿cuántas películas y series vi este año?" */}
+      <Panel accent={C.hot}>
+        <Text style={[T.label, { color: C.acid }]}>{mode === 'anio' ? `Tu ${groupName}` : groupName}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginTop: 4 }}>
+          <Text style={[T.num, { fontSize: 44, color: C.text }]}>{finished.length}</Text>
+          <Text style={[T.body, { color: C.dim, marginBottom: 9 }]}>terminada{finished.length === 1 ? '' : 's'}</Text>
+          {avg != null ? (
+            <View style={{ marginLeft: 'auto', alignItems: 'flex-end' }}>
+              <Text style={T.label}>Promedio</Text>
+              <Text style={[T.num, { fontSize: 26, color: C.acid }]}>{formatRating(avg)}</Text>
+            </View>
+          ) : null}
+        </View>
+        {byKind.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8 }}>
+            {byKind.map(({ k, n }) => (
+              <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name={KIND_META[k].icon} size={16} color={KIND_META[k].color} />
+                <Text style={[T.body, { color: KIND_META[k].color }]}>
+                  {n} {PLURAL[k][n === 1 ? 0 : 1]}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {best ? (
+          <Text style={[T.small, { marginTop: 8 }]}>
+            La mejor: <Text style={{ color: C.text, fontWeight: '800' }}>{best.title}</Text> · {formatRating(best.rating ?? 0)}
+          </Text>
+        ) : null}
+        {mode === 'anio' && year === currentYear ? (
+          <Text style={[T.small, { marginTop: 4 }]}>Quedan {daysLeftInYear()} días del año.</Text>
+        ) : null}
+      </Panel>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         <Chip label="Todo" selected={kind == null} onPress={() => setKind(null)} />
@@ -68,14 +174,14 @@ export default function BibliotecaScreen() {
         ))}
       </ScrollView>
 
-      {data && items.length === 0 ? (
-        <Empty title="Estantería vacía" body="Agrega la última película, serie o libro que terminaste, con tu calificación y tu opinión." />
+      {data && visible.length === 0 ? (
+        <Empty title="Estantería vacía" body="Agrega la última película, serie o libro que terminaste, con tu nota y tu opinión." />
       ) : null}
 
-      {reading.length > 0 ? (
+      {inProgress.length > 0 ? (
         <>
           <Text style={[T.label, { color: C.acid, marginTop: 6 }]}>En curso</Text>
-          {chunk(reading, PER_SHELF).map((row, i) => (
+          {chunk(inProgress, PER_SHELF).map((row, i) => (
             <Shelf key={`r${i}`} row={row} />
           ))}
         </>

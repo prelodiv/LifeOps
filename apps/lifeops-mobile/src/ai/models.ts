@@ -8,15 +8,12 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { getSetting, setSetting } from '@/db/repo';
 
 import { estimateSpendUsd } from './openai';
+import { PRICES } from './prices';
 
 export type AiTask = 'chat' | 'vision' | 'analysis';
 export type AiMode = 'ahorro' | 'equilibrado' | 'potente';
 
-export const PRICES: Record<string, { input: number; output: number }> = {
-  'gpt-6-luna': { input: 0.1, output: 0.5 },
-  'gpt-5.6-luna': { input: 0.2, output: 1.2 },
-  'gpt-5.4-mini': { input: 0.75, output: 4.5 },
-};
+export { PRICES };
 
 /** Qué modelo usa cada tarea en cada modo. */
 export const MODES: Record<AiMode, { label: string; description: string; models: Record<AiTask, string> }> = {

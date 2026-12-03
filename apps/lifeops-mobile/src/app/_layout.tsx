@@ -55,7 +55,10 @@ export default function RootLayout() {
           <Stack.Screen name="pomodoro" options={{ headerShown: false }} />
           <Stack.Screen name="biblioteca/index" options={{ headerShown: false }} />
           <Stack.Screen name="biblioteca/[id]" options={{ title: '' }} />
-          <Stack.Screen name="biblioteca/editar" options={{ animation: 'slide_from_bottom', title: 'Biblioteca', presentation: 'modal' }} />
+          <Stack.Screen name="biblioteca/editar" options={{ animation: 'slide_from_bottom', title: 'Colección', presentation: 'modal' }} />
+          <Stack.Screen name="metas/index" options={{ headerShown: false }} />
+          <Stack.Screen name="metas/[id]" options={{ title: '' }} />
+          <Stack.Screen name="metas/editar" options={{ animation: 'slide_from_bottom', title: 'Meta', presentation: 'modal' }} />
           <Stack.Screen name="ejercicio" options={{ animation: 'slide_from_bottom', title: 'Ejercicio', presentation: 'modal' }} />
           <Stack.Screen name="marcador" options={{ animation: 'slide_from_bottom', title: 'Marcador', presentation: 'modal' }} />
           <Stack.Screen name="ajustes" options={{ animation: 'slide_from_bottom', title: 'Ajustes', presentation: 'modal' }} />

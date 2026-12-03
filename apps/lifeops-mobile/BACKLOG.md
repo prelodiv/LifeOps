@@ -34,6 +34,22 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] IA: horas tipo "8:10" ya no fallan; trayectos van siempre con marcadores (no con actividad/cronómetro); no dice "quedó" si falló
 - [x] Voz: muestra el error real de grabación/transcripción en vez de "no hay conexión"
 
+## Hecho (2 dic 2026)
+
+- [x] Colección (antes Biblioteca): nota decimal 0.0–10.0, agrupar por año o por colección propia, resumen anual (cuántas películas/series vi, promedio, la mejor, días que quedan), póster oficial automático (TVMaze / Wikipedia / Open Library) descargado al teléfono
+- [x] Metas: viajes, moto, peso, deudas, trabajo, vivir solo — con pasos, abonos de ahorro, metas que dependen de otras; el avance de peso y deudas se calcula solo con Salud y Cartera
+- [x] Metas en el "Hoy" de la Agenda: el siguiente paso de cada meta activa (se marca con un toque) y las que vencen ese día
+- [x] Comida: campo de contexto para la IA que manda sobre la foto; respuesta estructurada con desglose por alimento, supuestos y confianza; funciona también sin foto
+- [x] Voz: grabación para dictado (mono 16 kHz, fuente voice_recognition), vocabulario propio en la transcripción, respaldo automático de modelo (gpt-transcribe → gpt-4o-mini-transcribe → whisper-1) y error real de OpenAI en pantalla
+- [x] El Sistema: herramientas consultar_metas, abonar_meta, marcar_paso_meta; reseñas con decimal y colección; sabe que el texto viene de dictado
+
+## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
+
+- [~] Fase 1: observabilidad — código listo en el repo (trazas, Laboratorio, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8). Falta: botón de entrada al Laboratorio, instalar y probar
+- [ ] RAG con embeddings sobre mis datos (plan, reseñas, metas, notas)
+- [ ] "Hola Saiky": palabra de activación y reconocimiento de mi voz (Picovoice; necesito crear mi AccessKey)
+- [ ] Comandos por voz: "me levanté, márcalo" → marcador con la hora actual
+
 ## Siguiente
 
 ### Estadísticas
@@ -43,7 +59,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [ ] Notificación cuando se desbloquea un logro
 
 ### Salud (la IA acompaña, no hay que ser especialista)
-- [ ] Calorías de comidas más precisas: foto **+ texto** juntos. Escribir qué fue ("tostadas de miel, Vive 100 Cero, Yox") y/o subir foto, y un botón "Calcular" que estime con ambos
+- [x] (2 dic) Calorías de comidas más precisas: foto **+ texto** juntos. Escribir qué fue ("tostadas de miel, Vive 100 Cero, Yox") y/o subir foto, y un botón "Calcular" que estime con ambos
   - Hoy solo con la foto se pasa mucho: ese ejemplo dio 350 kcal y eran ~197
   - Idea técnica: primero buscar cada cosa en la tabla local (`buscar_calorias` / productos de marca), y la foto solo para porciones de lo que no esté
 - [ ] Mandar fotos en el chat (plato, máquina del gym, captura de Honor Health) y que la IA las interprete
@@ -63,11 +79,7 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 - [ ] Sueño: estadística con los marcadores "Me fui a dormir" / "Me desperté" (ya existen) y gráfica en Status
 - [ ] Si algún día Honor soporta Health Connect: integrarlo (pasos, sueño por etapas, ritmo cardíaco)
 
-### Metas
-- [ ] Metas de vida/sueños: ej. ir a Japón, cambiar de moto, visitar cierto lugar (Deivid define el detalle de la feature)
-
-### Biblioteca (para el blog)
-- [ ] Buscar portadas automáticamente por título
+### Colección (para el blog)
 - [ ] Exportar todas las reseñas juntas para el blog
 
 ### Cartera

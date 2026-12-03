@@ -7,6 +7,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import {
   deleteRoutineBlock,
   getEventsForDate,
+  getGoalFocus,
   getLogsForEvents,
   getMarkersAround,
   getOpenDebts,
@@ -17,6 +18,7 @@ import {
   stopActivity,
   toDateKey,
   toggleEvent,
+  toggleGoalStep,
 } from '@/db/repo';
 import type { ActivityLog, CalendarEvent } from '@/db/types';
 import { formatCop } from '@/domain/money';
@@ -24,6 +26,7 @@ import { formatShortDate, upcomingPayments, weekdayShort } from '@/domain/schedu
 import { computeSpans, markerIcon, markerLabel, SPANS, type MarkerRow } from '@/domain/markers';
 import { formatMinutes, minutesBetween } from '@/domain/time';
 import { Empty, Screen, SlashHeader } from '@/ui/components';
+import { GOAL_CATEGORY } from '@/ui/goal-meta';
 import { MarkerButton } from '@/ui/marker-button';
 import { C, SKEW, T, UNSKEW } from '@/ui/theme';
 import { useLoader } from '@/ui/use-loader';
@@ -57,20 +60,21 @@ export default function HoyScreen() {
 
   const { data, reload, db } = useLoader(
     async (database: SQLiteDatabase) => {
-      const [routine, events, debts, recurring, trm, markers] = await Promise.all([
+      const [routine, events, debts, recurring, trm, markers, goals] = await Promise.all([
         getRoutineForWeekday(database, day.getDay()),
         getEventsForDate(database, dateKey),
         getOpenDebts(database),
         getRecurring(database),
         getSetting(database, 'trm', '4000'),
         getMarkersAround(database, dateKey),
+        getGoalFocus(database, dateKey),
       ]);
       const logs = await getLogsForEvents(
         database,
         events.map((e) => e.id),
       );
       const payments = upcomingPayments(debts, recurring, Number(trm) || 4000, day, 1);
-      return { routine, events, payments, logs, markers };
+      return { routine, events, payments, logs, markers, goals };
     },
     [dateKey],
   );
@@ -172,6 +176,42 @@ export default function HoyScreen() {
           );
         })}
       </ScrollView>
+
+      {/* Metas: el siguiente paso de cada meta activa (solo hoy) y las que vencen este día. */}
+      {data && (data.goals.due.length > 0 || (isToday && data.goals.next.length > 0)) ? (
+        <View style={s.goalsBox}>
+          <Pressable onPress={() => router.push('/metas')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <Ionicons name="flag" size={14} color={C.acid} />
+            <Text style={[T.label, { color: C.acid, flex: 1 }]}>Metas · siguiente paso</Text>
+            <Ionicons name="chevron-forward" size={14} color={C.dim} />
+          </Pressable>
+          {data.goals.due.map((g) => (
+            <Pressable key={`d${g.id}`} onPress={() => router.push({ pathname: '/metas/[id]', params: { id: String(g.id) } })} style={s.goalRow}>
+              <Ionicons name={GOAL_CATEGORY[g.category]?.icon ?? 'flag'} size={18} color={C.amber} />
+              <Text style={[T.body, { flex: 1 }]}>Hoy vence: {g.title}</Text>
+            </Pressable>
+          ))}
+          {isToday
+            ? data.goals.next.map((g) => (
+                <Pressable
+                  key={`n${g.step_id}`}
+                  onPress={async () => {
+                    await toggleGoalStep(db, g.step_id);
+                    await reload();
+                  }}
+                  onLongPress={() => router.push({ pathname: '/metas/[id]', params: { id: String(g.goal_id) } })}
+                  style={s.goalRow}>
+                  <Ionicons name="ellipse-outline" size={20} color={GOAL_CATEGORY[g.category]?.color ?? C.acid} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={T.body}>{g.step_title}</Text>
+                    <Text style={[T.small, { fontSize: 11 }]}>{g.goal_title}</Text>
+                  </View>
+                </Pressable>
+              ))
+            : null}
+          {isToday ? <Text style={[T.small, { fontSize: 10, marginTop: 2 }]}>Toca para marcarlo hecho · mantén para abrir la meta</Text> : null}
+        </View>
+      ) : null}
 
       {data && items.length === 0 ? (
         <Empty title="Día libre" body="Toca + para agregar un evento o una rutina que se repite cada semana." />
@@ -307,6 +347,8 @@ function TimelineRow({
 }
 
 const s = StyleSheet.create({
+  goalsBox: { borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, padding: 12, gap: 4 },
+  goalRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   dayChip: {
     width: 52,
     paddingVertical: 10,

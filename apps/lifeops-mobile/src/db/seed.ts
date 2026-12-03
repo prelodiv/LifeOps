@@ -103,3 +103,75 @@ export async function seedBodyOnce(db: SQLiteDatabase): Promise<void> {
     );
   });
 }
+
+/** Carga las metas una vez por lote. Primero inserta todas y después resuelve de cuál depende cada una. */
+export async function seedGoalsOnce(db: SQLiteDatabase): Promise<void> {
+  const batch = seedData.goalsBatch;
+  if (!batch || !seedData.goals?.length) return;
+  const done = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'seeded_goals'");
+  if (done?.value === batch) return;
+  await db.withTransactionAsync(async () => {
+    const ids = new Map<string, number>();
+    for (const [i, g] of seedData.goals!.entries()) {
+      const r = await db.runAsync(
+        `INSERT INTO goals (title, category, tracking, target_amount, start_value, target_value, horizon, target_date, why, notes, status, sort)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        g.title,
+        g.category,
+        g.tracking,
+        g.targetAmount ?? null,
+        g.startValue ?? null,
+        g.targetValue ?? null,
+        g.horizon ?? null,
+        g.targetDate ?? null,
+        g.why ?? null,
+        g.notes ?? null,
+        g.status ?? 'activa',
+        i,
+      );
+      ids.set(g.key, r.lastInsertRowId);
+      for (const [j, step] of (g.steps ?? []).entries()) {
+        await db.runAsync('INSERT INTO goal_steps (goal_id, title, sort) VALUES (?, ?, ?)', r.lastInsertRowId, step, j);
+      }
+    }
+    for (const g of seedData.goals!) {
+      if (g.blockedBy && ids.has(g.blockedBy)) {
+        await db.runAsync('UPDATE goals SET blocked_by = ? WHERE id = ?', ids.get(g.blockedBy)!, ids.get(g.key)!);
+      }
+    }
+    await db.runAsync(
+      "INSERT INTO settings (key, value) VALUES ('seeded_goals', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      batch,
+    );
+  });
+}
+
+/** Carga obras de la colección una vez por lote. Los pósters de internet se descargan después (ver cachePosters). */
+export async function seedLibraryOnce(db: SQLiteDatabase): Promise<void> {
+  const batch = seedData.libraryBatch;
+  if (!batch || !seedData.library?.length) return;
+  const done = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'seeded_library'");
+  if (done?.value === batch) return;
+  await db.withTransactionAsync(async () => {
+    for (const l of seedData.library ?? []) {
+      // Idempotente por título y tipo: si ya la agregó a mano, no se duplica.
+      const exists = await db.getFirstAsync('SELECT id FROM library_items WHERE kind = ? AND lower(title) = lower(?)', l.kind, l.title);
+      if (exists) continue;
+      await db.runAsync(
+        'INSERT INTO library_items (kind, title, status, rating, opinion, cover_uri, finished_on, collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        l.kind,
+        l.title,
+        l.status ?? 'terminado',
+        l.rating ?? null,
+        l.opinion ?? null,
+        l.coverUrl ?? null,
+        l.finishedOn ?? null,
+        l.collection ?? null,
+      );
+    }
+    await db.runAsync(
+      "INSERT INTO settings (key, value) VALUES ('seeded_library', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      batch,
+    );
+  });
+}

@@ -2,9 +2,9 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Alert, Share, Text, View } from 'react-native';
 
-import { deleteLibraryItem, getLibraryItem } from '@/db/repo';
+import { deleteLibraryItem, getLibraryItem, itemYear } from '@/db/repo';
 import { Btn, Panel, Screen, Tag } from '@/ui/components';
-import { Cover, KIND_META } from '@/ui/cover';
+import { Cover, formatRating, KIND_META } from '@/ui/cover';
 import { C, glow, SKEW, T } from '@/ui/theme';
 import { useLoader } from '@/ui/use-loader';
 
@@ -28,14 +28,14 @@ export default function LibraryDetailScreen() {
     Share.share({
       message: [
         `# ${item.title}`,
-        `*${meta.label}*${item.rating != null ? ` · **${item.rating}/10**` : ''}${item.finished_on ? ` · ${item.finished_on}` : ''}`,
+        `*${meta.label}*${item.rating != null ? ` · **${formatRating(item.rating)}/10**` : ''}${item.finished_on ? ` · ${item.finished_on}` : ''}`,
         '',
         item.opinion ?? '',
       ].join('\n'),
     });
 
   const remove = () =>
-    Alert.alert('Borrar', `¿Borrar "${item.title}" de la biblioteca?`, [
+    Alert.alert('Borrar', `¿Borrar "${item.title}" de la colección?`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Borrar',
@@ -58,22 +58,26 @@ export default function LibraryDetailScreen() {
           <Tag label={STATUS_LABEL[item.status] ?? item.status} color={C.dim} />
           {item.finished_on ? <Tag label={item.finished_on} color={C.dim} /> : null}
         </View>
+        <Tag label={item.collection ?? `Colección ${itemYear(item)}`} color={C.hot} />
       </View>
 
       {item.rating != null ? (
-        <View style={{ flexDirection: 'row', gap: 4, justifyContent: 'center', marginTop: 4 }}>
-          {Array.from({ length: 10 }, (_, i) => (
-            <View
-              key={i}
-              style={{
-                width: 22,
-                height: 14,
-                transform: [{ skewX: SKEW }],
-                backgroundColor: i < (item.rating ?? 0) ? meta.color : C.panelHi,
-                boxShadow: i < (item.rating ?? 0) ? glow(`${meta.color}99`, 8) : undefined,
-              }}
-            />
-          ))}
+        <View style={{ alignItems: 'center', gap: 8, marginTop: 4 }}>
+          <Text style={[T.num, { fontSize: 40, color: meta.color }]}>
+            {formatRating(item.rating)}
+            <Text style={{ fontSize: 18, color: C.dim }}> / 10</Text>
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 4 }}>
+            {Array.from({ length: 10 }, (_, i) => {
+              // Cada bloque es un punto: 8.5 → 8 llenos y el noveno a la mitad.
+              const fill = Math.max(0, Math.min(1, (item.rating ?? 0) - i));
+              return (
+                <View key={i} style={{ width: 22, height: 14, transform: [{ skewX: SKEW }], backgroundColor: C.panelHi, overflow: 'hidden' }}>
+                  <View style={{ width: `${fill * 100}%`, height: '100%', backgroundColor: meta.color, boxShadow: fill > 0 ? glow(`${meta.color}99`, 8) : undefined }} />
+                </View>
+              );
+            })}
+          </View>
         </View>
       ) : null}
 

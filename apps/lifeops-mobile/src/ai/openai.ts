@@ -122,33 +122,67 @@ export function estimateSpendUsd(tokensIn: number, tokensOut: number, audioSecon
 
 const TRANSCRIBE_ENDPOINT = 'https://api.openai.com/v1/audio/transcriptions';
 
+/** Contexto y vocabulario para la transcripción (español de Medellín, nombres de la app y jerga de plata). */
+const TRANSCRIBE_PROMPT =
+  'Dictado en español de Medellín, Colombia, para LiveOps, la app personal de Deivid. El asistente se llama Saiky. ' +
+  'Palabras frecuentes: Saiky, LiveOps, El Sistema, marcador, agenda, rutina, pomodoro, gym, Smart Fit, ciclovía, ' +
+  'Genshin, LoL, corrientazo, arepa, kumis, Bancolombia, Nequi, Rappi, Falabella, Daviplata, TRM, ' +
+  'lucas, mil, un palo, quincena, cuota, deuda, kcal, calorías, proteína. ' +
+  'Horas como "a las 4:30", "5 y media". Montos como "18 mil", "200 lucas", "un palo".';
+
+/**
+ * Modelos de transcripción en orden de preferencia. Si OpenAI responde que un modelo no existe
+ * o no está disponible para la cuenta, se prueba el siguiente y se recuerda el que funcionó.
+ */
+const TRANSCRIBE_MODELS = ['gpt-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'];
+let workingTranscribeModel: string | null = null;
+
+/** Modelo con el que se transcribió la última vez (para mostrarlo en Ajustes / diagnóstico). */
+export const getTranscribeModel = () => workingTranscribeModel;
+
 /** Sube la nota de voz y devuelve el texto. El audio no se guarda en ningún lado después. */
 export async function transcribe(uri: string): Promise<string> {
   const key = await getApiKey();
   if (!key) throw new AiError('Falta tu clave de OpenAI. Ponla en Ajustes → Asistente.');
 
-  const form = new FormData();
-  // Patrón de React Native para adjuntar un archivo local en multipart/form-data.
-  // En Android el fetch de RN necesita el esquema file:// para leer el archivo local.
+  const candidates = workingTranscribeModel ? [workingTranscribeModel] : TRANSCRIBE_MODELS;
+  let lastError = '';
+  // En Android el fetch de RN necesita el esquema file:// para leer el archivo local (arreglo del 27 nov).
   const fileUri = uri.startsWith('file://') || uri.startsWith('content://') ? uri : `file://${uri}`;
-  form.append('file', { uri: fileUri, name: 'nota.m4a', type: 'audio/m4a' } as unknown as Blob);
-  form.append('model', 'gpt-transcribe');
-  form.append('language', 'es');
+  for (const model of candidates) {
+    const form = new FormData();
+    // Patrón de React Native para adjuntar un archivo local en multipart/form-data.
+    form.append('file', { uri: fileUri, name: 'nota.m4a', type: 'audio/m4a' } as unknown as Blob);
+    form.append('model', model);
+    form.append('language', 'es');
+    // El "prompt" le da al modelo el vocabulario y el acento: sin esto inventa nombres propios y jerga.
+    form.append('prompt', TRANSCRIBE_PROMPT);
 
-  let res: Response;
-  try {
-    res = await fetch(TRANSCRIBE_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
-  } catch (e) {
-    // Mostrar el motivo real: "Network request failed" suele ser el archivo de audio, no el internet.
-    throw new AiError(`No se pudo enviar la nota de voz a OpenAI (${e instanceof Error ? e.message : String(e)}).`);
-  }
-  const json = await res.json().catch(() => null);
-  if (!res.ok) {
+    let res: Response;
+    try {
+      res = await fetch(TRANSCRIBE_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+    } catch (e) {
+      // Mostrar el motivo real: "Network request failed" suele ser el archivo de audio, no el internet.
+      throw new AiError(`No se pudo enviar la nota de voz a OpenAI (${e instanceof Error ? e.message : String(e)}).`);
+    }
+    const json = await res.json().catch(() => null);
+    if (res.ok) {
+      workingTranscribeModel = model;
+      return String(json?.text ?? '').trim();
+    }
     if (res.status === 401) throw new AiError('La clave de OpenAI no es válida.');
     if (res.status === 429) throw new AiError('Límite de OpenAI alcanzado (gasto o velocidad).');
-    throw new AiError(`No se pudo transcribir (${res.status}: ${json?.error?.message ?? json?.error?.code ?? 'sin detalle'}).`);
+    const code = String(json?.error?.code ?? '');
+    const message = String(json?.error?.message ?? res.status);
+    lastError = `${model}: ${message}`;
+    // Modelo inexistente o sin acceso → probar el siguiente. Cualquier otro error (audio dañado...) se reporta ya.
+    const modelProblem = res.status === 404 || res.status === 403 || code === 'model_not_found' || /model/i.test(message);
+    if (!modelProblem) break;
+    if (workingTranscribeModel) {
+      workingTranscribeModel = null; // el que funcionaba dejó de existir: la próxima vez se prueban todos
+    }
   }
-  return String(json?.text ?? '').trim();
+  throw new AiError(`No se pudo transcribir. OpenAI dijo: ${lastError}`);
 }
 
 // ─── Utilidades ──────────────────────────────────────────────────────────────
@@ -168,48 +202,90 @@ export async function testConnection(model: string): Promise<{ ok: boolean; mess
   }
 }
 
-/** Estima comida y calorías desde una foto (detalle bajo = barato). Devuelve null si no se pudo leer. */
-export async function estimateMealFromPhoto(
+export interface MealEstimate {
+  descripcion: string;
+  calorias: number;
+  items: { nombre: string; porcion: string; kcal: number }[];
+  supuestos: string;
+  confianza: 'alta' | 'media' | 'baja';
+}
+
+/** Structured Outputs: el modelo está obligado a devolver exactamente esta forma (sin regex ni JSON roto). */
+const MEAL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['descripcion', 'calorias', 'items', 'supuestos', 'confianza'],
+  properties: {
+    descripcion: { type: 'string', description: 'Resumen corto del plato en español.' },
+    calorias: { type: 'integer', description: 'Total de kcal de lo que se comió (no del plato servido si comió menos).' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['nombre', 'porcion', 'kcal'],
+        properties: { nombre: { type: 'string' }, porcion: { type: 'string' }, kcal: { type: 'integer' } },
+      },
+    },
+    supuestos: { type: 'string', description: 'Qué se supuso (aceite, tamaño de porción...). Vacío si nada.' },
+    confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
+  },
+} as const;
+
+const MEAL_INSTRUCTIONS = [
+  'Eres nutricionista en Colombia y estimas calorías de comidas reales (porciones caseras colombianas).',
+  'REGLA PRINCIPAL: el contexto que escribe el usuario manda sobre lo que se ve en la foto.',
+  '- Si corrige algo ("eso es pollo, no cerdo", "son 2 huevos"), créele.',
+  '- Si dice cuánto comió ("me comí la mitad", "sin el arroz", "repetí"), calcula SOLO lo que comió.',
+  '- Si menciona algo que no se ve (aceite, mantequilla, salsas, gaseosa, azúcar en el jugo, cómo se preparó), súmalo.',
+  '- Si no hay foto, estima solo con el texto.',
+  'Desglosa por alimento con su porción estimada en gramos o medidas caseras. Sé realista, no optimista: la comida frita y de calle lleva aceite.',
+  'Pon en "supuestos" lo que tuviste que suponer, y la confianza según qué tan claro está.',
+].join('\n');
+
+/** Estima qué se comió y sus calorías con foto, con texto o con ambos. Devuelve null si no se pudo. */
+export async function estimateMeal(
   model: string,
-  base64Jpeg: string,
-  hint: string,
-): Promise<{ result: { descripcion: string; calorias: number } | null; usage: ModelTurn['usage'] }> {
+  input: { photoB64: string | null; description: string; context: string; mealType: string | null },
+): Promise<{ result: MealEstimate | null; usage: ModelTurn['usage'] }> {
   const key = await getApiKey();
   if (!key) throw new AiError('Falta tu clave de OpenAI. Ponla en Ajustes → Asistente.');
+  const userText = [
+    input.mealType ? `Comida: ${input.mealType}.` : null,
+    input.description.trim() ? `Qué comí: ${input.description.trim()}` : null,
+    input.context.trim() ? `Contexto (manda sobre la foto): ${input.context.trim()}` : null,
+    input.photoB64 ? null : 'No hay foto: estima solo con el texto.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const content: unknown[] = [{ type: 'input_text', text: userText || 'Estima este plato.' }];
+  if (input.photoB64) content.push({ type: 'input_image', image_url: `data:image/jpeg;base64,${input.photoB64}`, detail: 'auto' });
+
   const res = await fetch(ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
-      instructions:
-        'Eres nutricionista en Colombia. Mira la foto y estima qué hay y las calorías totales del plato completo. ' +
-        'Responde SOLO un JSON: {"descripcion": "texto corto en español", "calorias": entero}.',
-      input: [
-        {
-          role: 'user',
-          content: [
-            { type: 'input_text', text: hint ? `Contexto del usuario: ${hint}` : 'Estima este plato.' },
-            { type: 'input_image', image_url: `data:image/jpeg;base64,${base64Jpeg}`, detail: 'low' },
-          ],
-        },
-      ],
+      instructions: MEAL_INSTRUCTIONS,
+      input: [{ role: 'user', content }],
+      text: { format: { type: 'json_schema', name: 'estimacion_comida', schema: MEAL_SCHEMA, strict: true } },
     }),
   }).catch(() => {
     throw new AiError('No hay conexión con OpenAI. Revisa el internet.');
   });
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new AiError(res.status === 401 ? 'La clave de OpenAI no es válida.' : `OpenAI respondió con error (${res.status}).`);
+  if (!res.ok) throw new AiError(res.status === 401 ? 'La clave de OpenAI no es válida.' : `OpenAI respondió con error (${json?.error?.code ?? res.status}).`);
   const usage = { input: json?.usage?.input_tokens ?? 0, output: json?.usage?.output_tokens ?? 0 };
   const text: string = (json?.output ?? [])
     .filter((o: { type: string }) => o.type === 'message')
     .flatMap((o: { content?: { type: string; text?: string }[] }) => o.content ?? [])
     .map((c: { text?: string }) => c.text ?? '')
     .join('');
-  const match = text.match(/\{[\s\S]*\}/);
   try {
-    const parsed = match ? JSON.parse(match[0]) : null;
-    const kcal = Math.round(Number(parsed?.calorias));
-    return { result: parsed && Number.isFinite(kcal) ? { descripcion: String(parsed.descripcion ?? ''), calorias: kcal } : null, usage };
+    const parsed = JSON.parse(text) as MealEstimate;
+    const kcal = Math.round(Number(parsed.calorias));
+    if (!Number.isFinite(kcal) || kcal < 0) return { result: null, usage };
+    return { result: { ...parsed, calorias: kcal }, usage };
   } catch {
     return { result: null, usage };
   }

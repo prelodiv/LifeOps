@@ -8,6 +8,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   countPendingNotifications,
   getEventsForDate,
+  getGoals,
   getOpenDebts,
   getRoutineForWeekday,
   getStatsRaw,
@@ -24,12 +25,13 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 
 async function loadMenu(db: SQLiteDatabase) {
   const now = new Date();
-  const [debts, pending, routine, events, raw] = await Promise.all([
+  const [debts, pending, routine, events, raw, goals] = await Promise.all([
     getOpenDebts(db),
     countPendingNotifications(db),
     getRoutineForWeekday(db, now.getDay()),
     getEventsForDate(db, toDateKey(now)),
     getStatsRaw(db),
+    getGoals(db),
   ]);
   const level = levelFromXp(totalXp(raw, baseMetrics(raw)));
   return {
@@ -37,6 +39,9 @@ async function loadMenu(db: SQLiteDatabase) {
     myDebt: debts.filter((d) => d.payer === 'me').reduce((s, d) => s + d.balance, 0),
     pending,
     todayItems: routine.length + events.filter((e) => !e.done).length,
+    nextGoal: goals.length
+      ? `${goals.filter((g) => g.status === 'activa').length} activas · ${goals.filter((g) => g.status === 'lograda').length} logradas`
+      : null,
   };
 }
 
@@ -79,7 +84,14 @@ export default function MainMenu() {
     },
     { key: 'salud', title: 'Salud', sub: 'Dieta · cuerpo', icon: 'pulse-outline', href: '/salud' },
     { key: 'sistema', title: 'Sistema', sub: 'Cuéntale tu día', icon: 'sparkles-outline', href: '/asistente' },
-    { key: 'biblioteca', title: 'Biblioteca', sub: 'Pelis · series · libros', icon: 'library-outline', href: '/biblioteca' },
+    {
+      key: 'metas',
+      title: 'Metas',
+      sub: data?.nextGoal ? data.nextGoal : 'Viajes · moto · peso',
+      icon: 'flag-outline',
+      href: '/metas',
+    },
+    { key: 'biblioteca', title: 'Colección', sub: 'Pelis · series · libros', icon: 'film-outline', href: '/biblioteca' },
     {
       key: 'status',
       title: 'Status',
