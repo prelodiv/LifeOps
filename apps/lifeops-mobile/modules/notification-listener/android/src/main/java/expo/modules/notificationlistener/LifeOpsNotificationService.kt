@@ -1,6 +1,7 @@
 package expo.modules.notificationlistener
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -16,6 +17,22 @@ import org.json.JSONObject
  */
 class LifeOpsNotificationService : NotificationListenerService() {
 
+  /**
+   * MagicOS (Honor), EMUI y MIUI matan el servicio en segundo plano y Android no lo vuelve a
+   * conectar solo: el lector queda "con permiso" pero mudo. Pedir rebind lo reconecta.
+   */
+  override fun onListenerDisconnected() {
+    super.onListenerDisconnected()
+    requestRebind(ComponentName(this, LifeOpsNotificationService::class.java))
+  }
+
+  override fun onListenerConnected() {
+    super.onListenerConnected()
+    // Marca de vida: la app puede mostrar cuándo se conectó el lector por última vez.
+    applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .edit().putLong("connected_at", System.currentTimeMillis()).apply()
+  }
+
   override fun onNotificationPosted(sbn: StatusBarNotification) {
     if (sbn.packageName == applicationContext.packageName) return
 
@@ -25,7 +42,9 @@ class LifeOpsNotificationService : NotificationListenerService() {
       ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: ""
     val full = "$title $text"
 
-    if (!MONEY_PATTERN.containsMatchIn(full)) return
+    // Pasa si trae un monto con $/COP, o un número con separador de miles (50.000) y una palabra de banco o de movimiento.
+    if (!MONEY_PATTERN.containsMatchIn(full) &&
+      !(AMOUNT_PATTERN.containsMatchIn(full) && (BANK_PATTERN.containsMatchIn(full) || MOVE_PATTERN.containsMatchIn(full)))) return
     // SMS y chats: solo pasan si mencionan un banco (los SMS de Bancolombia llegan por la app de Mensajes).
     // Así "te debo $50" en WhatsApp no cae en Confirmar.
     if (CHAT_PACKAGES.any { sbn.packageName.startsWith(it) } && !BANK_PATTERN.containsMatchIn(full)) return
@@ -52,7 +71,9 @@ class LifeOpsNotificationService : NotificationListenerService() {
       "com.google.android.apps.messaging", "com.android.mms", "com.hihonor.mms", "com.huawei.message", "com.samsung.android.messaging",
     )
     private val BANK_PATTERN = Regex("bancolombia|nequi|rappi|falabella|davivienda|daviplata|bbva|scotiabank|av villas|banco", RegexOption.IGNORE_CASE)
-    private val MONEY_PATTERN = Regex("""(\$|COP)\s?\d""", RegexOption.IGNORE_CASE)
+    private val MONEY_PATTERN = Regex("""(\$|COP|USD)\s*\d""", RegexOption.IGNORE_CASE)
+    private val AMOUNT_PATTERN = Regex("""\b\d{1,3}([.,]\d{3})+([.,]\d{2})?\b""")
+    private val MOVE_PATTERN = Regex("compra|pago|pagaste|transfer|recibiste|enviaste|retiro|abono|consignaci|debito|débito|cargo", RegexOption.IGNORE_CASE)
 
     @Synchronized
     fun enqueue(context: Context, item: JSONObject) {
