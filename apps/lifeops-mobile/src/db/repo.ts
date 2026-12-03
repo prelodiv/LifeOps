@@ -1,3 +1,4 @@
+import { getChallengeStats } from './challenges';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { suggestedGoalKcal } from '@/domain/calories';
@@ -620,6 +621,17 @@ export async function getStatsRaw(db: SQLiteDatabase) {
       db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'budget_comida'"),
       db.getFirstAsync<{ weight_kg: number | null }>('SELECT weight_kg FROM body_metrics WHERE weight_kg IS NOT NULL ORDER BY measured_at DESC LIMIT 1'),
     ]);
+  const [firstWeight, goalSteps, goalMoney, goalsDone, watched, opinions, saiky] = await Promise.all([
+    db.getFirstAsync<{ weight_kg: number | null }>('SELECT weight_kg FROM body_metrics WHERE weight_kg IS NOT NULL ORDER BY measured_at ASC LIMIT 1'),
+    db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM goal_steps WHERE done = 1'),
+    db.getFirstAsync<{ n: number; total: number | null }>('SELECT COUNT(*) AS n, SUM(amount) AS total FROM goal_contributions WHERE amount > 0'),
+    db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM goals WHERE status = 'lograda'"),
+    db.getFirstAsync<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM library_items WHERE status = 'terminado' AND kind IN ('pelicula','serie','anime') AND substr(COALESCE(finished_on, created_at), 1, 4) = strftime('%Y','now','localtime')",
+    ),
+    db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM library_items WHERE opinion IS NOT NULL AND length(opinion) >= 40"),
+    db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM ai_traces WHERE outcome = 'ok'"),
+  ]);
   return {
     markers,
     logs,
@@ -634,6 +646,15 @@ export async function getStatsRaw(db: SQLiteDatabase) {
     foodSpent: foodSpent?.total ?? 0,
     foodLimit: Number(foodLimit?.value ?? 0),
     weightKg: weight?.weight_kg ?? null,
+    firstWeightKg: firstWeight?.weight_kg ?? null,
+    goalStepsDone: goalSteps?.n ?? 0,
+    goalContributions: goalMoney?.n ?? 0,
+    goalSaved: goalMoney?.total ?? 0,
+    goalsAchieved: goalsDone?.n ?? 0,
+    watchedThisYear: watched?.n ?? 0,
+    reviewsWithOpinion: opinions?.n ?? 0,
+    saikyOk: saiky?.n ?? 0,
+    challenges: await getChallengeStats(db),
   };
 }
 
@@ -1097,18 +1118,47 @@ export const getMealsForDate = (db: SQLiteDatabase, date: string) =>
 
 export const deleteMeal = (db: SQLiteDatabase, id: number) => db.runAsync('DELETE FROM meals WHERE id = ?', id);
 
-export const addBodyMetric = (
-  db: SQLiteDatabase,
-  b: { weightKg: number | null; bodyFatPct: number | null; muscleKg: number | null; notes: string | null },
-) =>
+export interface BodyMetricInput {
+  weightKg: number | null;
+  bodyFatPct: number | null;
+  muscleKg: number | null;
+  notes: string | null;
+  /** Por defecto, ahora. Los informes de Smart Fit traen su propia fecha. */
+  measuredAt?: string;
+  fatKg?: number | null;
+  leanKg?: number | null;
+  waterL?: number | null;
+  bmi?: number | null;
+  visceralFat?: number | null;
+  bmrKcal?: number | null;
+  metabolicAge?: number | null;
+  source?: string;
+}
+
+export const addBodyMetric = (db: SQLiteDatabase, b: BodyMetricInput) =>
   db.runAsync(
-    'INSERT INTO body_metrics (measured_at, weight_kg, body_fat_pct, muscle_kg, notes) VALUES (?, ?, ?, ?, ?)',
-    nowLocalIso(),
+    `INSERT INTO body_metrics (measured_at, weight_kg, body_fat_pct, muscle_kg, notes, fat_kg, lean_kg, water_l, bmi, visceral_fat, bmr_kcal, metabolic_age, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    b.measuredAt ?? nowLocalIso(),
     b.weightKg,
     b.bodyFatPct,
     b.muscleKg,
     b.notes,
+    b.fatKg ?? null,
+    b.leanKg ?? null,
+    b.waterL ?? null,
+    b.bmi ?? null,
+    b.visceralFat ?? null,
+    b.bmrKcal ?? null,
+    b.metabolicAge ?? null,
+    b.source ?? 'manual',
   );
+
+/** ¿Ya hay una medida ese día? (para no guardar dos veces el mismo informe). */
+export const getBodyMetricOn = (db: SQLiteDatabase, dateKey: string) =>
+  db.getFirstAsync<BodyMetric>('SELECT * FROM body_metrics WHERE substr(measured_at, 1, 10) = ? ORDER BY measured_at DESC', dateKey);
+
+export const deleteBodyMetric = (db: SQLiteDatabase, id: number) => db.runAsync('DELETE FROM body_metrics WHERE id = ?', id);
 
 export const getBodyMetrics = (db: SQLiteDatabase, limit = 10) =>
   db.getAllAsync<BodyMetric>('SELECT * FROM body_metrics ORDER BY measured_at DESC LIMIT ?', limit);

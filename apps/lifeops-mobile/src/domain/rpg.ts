@@ -140,6 +140,7 @@ export interface Achievement {
 
 export function achievements(raw: StatsRaw, m: ReturnType<typeof baseMetrics>): Achievement[] {
   const earlyGym = m.gymArrivals.filter((t) => t < '05:30').length;
+  const lostKg = raw.firstWeightKg != null && raw.weightKg != null ? Math.max(0, raw.firstWeightKg - raw.weightKg) : 0;
   const defs: (Omit<Achievement, 'unlocked'> & { done: boolean })[] = [
     { key: 'hora_maldita', title: 'Hora maldita', description: 'Llegar al gym antes de las 5:30 a. m.', icon: 'moon', done: earlyGym >= 1 },
     { key: 'hora_maldita_10', title: 'Ya es costumbre', description: '10 llegadas al gym antes de las 5:30', icon: 'flame', done: earlyGym >= 10, progress: `${earlyGym}/10` },
@@ -159,7 +160,21 @@ export function achievements(raw: StatsRaw, m: ReturnType<typeof baseMetrics>): 
     { key: 'medidas_3', title: 'Seguimiento', description: 'Registrar 3 medidas corporales', icon: 'body', done: raw.bodyCount >= 3 },
     { key: 'marcadores_20', title: 'Cronometrista', description: '20 marcadores etiquetados', icon: 'flag', done: m.markers >= 20, progress: `${m.markers}/20` },
     { key: 'lector', title: 'El sistema te ve', description: 'Confirmar un movimiento detectado', icon: 'eye', done: raw.confirmedNotifications >= 1 },
-    { key: 'biblioteca_5', title: 'Curador', description: '5 reseñas en la biblioteca', icon: 'library', done: raw.libraryCount >= 5, progress: `${raw.libraryCount}/5` },
+    { key: 'biblioteca_5', title: 'Curador', description: '5 reseñas en la Colección', icon: 'library', done: raw.libraryCount >= 5, progress: `${raw.libraryCount}/5` },
+    { key: 'cinefilo_12', title: 'Cinéfilo', description: '12 películas o series terminadas este año', icon: 'film', done: raw.watchedThisYear >= 12, progress: `${raw.watchedThisYear}/12` },
+    { key: 'critico', title: 'Crítico', description: '5 reseñas con opinión de verdad (no solo nota)', icon: 'create', done: raw.reviewsWithOpinion >= 5, progress: `${raw.reviewsWithOpinion}/5` },
+    { key: 'meta_paso_1', title: 'Primer paso', description: 'Completar un paso de una meta', icon: 'footsteps', done: raw.goalStepsDone >= 1 },
+    { key: 'meta_pasos_10', title: 'Constructor', description: '10 pasos de metas completados', icon: 'construct', done: raw.goalStepsDone >= 10, progress: `${raw.goalStepsDone}/10` },
+    { key: 'meta_abono', title: 'Alcancía', description: 'Primer abono al ahorro de una meta', icon: 'wallet', done: raw.goalContributions >= 1 },
+    { key: 'meta_1m', title: 'Un palo ahorrado', description: 'Ahorrar $1.000.000 para tus metas', icon: 'diamond', done: raw.goalSaved >= 1_000_000, progress: `${Math.floor(raw.goalSaved / 10_000) / 100}M/1M` },
+    { key: 'meta_lograda', title: 'Misión cumplida', description: 'Lograr una meta completa', icon: 'ribbon', done: raw.goalsAchieved >= 1 },
+    { key: 'peso_5', title: 'Menos 5', description: 'Bajar 5 kg desde tu primera medida', icon: 'trending-down', done: lostKg >= 5, progress: `${lostKg.toFixed(1)}/5 kg` },
+    { key: 'peso_10', title: 'Otra persona', description: 'Bajar 10 kg desde tu primera medida', icon: 'body', done: lostKg >= 10, progress: `${lostKg.toFixed(1)}/10 kg` },
+    { key: 'reto_1', title: 'Palabra cumplida', description: 'Cumplir un reto en su periodo (día o semana)', icon: 'checkmark-done', done: raw.challenges.bestStreak >= 1 },
+    { key: 'reto_dias_7', title: 'Siete de siete', description: 'Cumplir un reto diario 7 días seguidos', icon: 'calendar', done: raw.challenges.bestDailyStreak >= 7, progress: `${raw.challenges.bestDailyStreak}/7` },
+    { key: 'reto_dias_30', title: 'Hábito de hierro', description: 'Cumplir un reto diario 30 días seguidos', icon: 'medal', done: raw.challenges.bestDailyStreak >= 30, progress: `${raw.challenges.bestDailyStreak}/30` },
+    { key: 'reto_semanas_4', title: 'Un mes en serio', description: 'Cumplir un reto semanal 4 semanas seguidas', icon: 'podium', done: raw.challenges.bestWeeklyStreak >= 4, progress: `${raw.challenges.bestWeeklyStreak}/4` },
+    { key: 'saiky_25', title: 'Mano derecha', description: '25 cosas hechas con Saiky', icon: 'sparkles', done: raw.saikyOk >= 25, progress: `${raw.saikyOk}/25` },
   ];
   return defs.map(({ done, ...a }) => ({ ...a, unlocked: done }));
 }

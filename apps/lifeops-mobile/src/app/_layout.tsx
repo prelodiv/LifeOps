@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { migrateDbIfNeeded } from '@/db/schema';
+import { AchievementWatch } from '@/notifications/achievement-watch';
 import { DailyJobs } from '@/notifications/daily-jobs';
 import { NotificationSync } from '@/notifications/sync';
 import { C } from '@/ui/theme';
@@ -31,6 +32,7 @@ export default function RootLayout() {
         <HideSplash />
         <NotificationSync />
         <DailyJobs />
+        <AchievementWatch />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: C.bg },
@@ -57,6 +59,7 @@ export default function RootLayout() {
           <Stack.Screen name="biblioteca/[id]" options={{ title: '' }} />
           <Stack.Screen name="biblioteca/editar" options={{ animation: 'slide_from_bottom', title: 'Colección', presentation: 'modal' }} />
           <Stack.Screen name="laboratorio" options={{ headerShown: false }} />
+          <Stack.Screen name="retos" options={{ headerShown: false }} />
           <Stack.Screen name="metas/index" options={{ headerShown: false }} />
           <Stack.Screen name="metas/[id]" options={{ title: '' }} />
           <Stack.Screen name="metas/editar" options={{ animation: 'slide_from_bottom', title: 'Meta', presentation: 'modal' }} />

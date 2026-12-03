@@ -12,6 +12,7 @@ interface NotificationListenerNative {
   hasPermission(): boolean;
   openPermissionSettings(): void;
   drain(): Promise<RawNotificationEvent[]>;
+  requestSaikyTile?(): Promise<'agregado' | 'ya_estaba' | 'rechazado' | 'no_soportado' | 'error'>;
   addListener(event: 'onNotification', listener: (e: RawNotificationEvent) => void): EventSubscription;
 }
 
@@ -23,6 +24,9 @@ export const isAvailable = native != null;
 export const hasPermission = (): boolean => native?.hasPermission() ?? false;
 
 export const openPermissionSettings = (): void => native?.openPermissionSettings();
+
+/** Pide agregar el botón "Saiky" al panel rápido (Android 13+). */
+export const requestSaikyTile = async () => (native?.requestSaikyTile ? native.requestSaikyTile() : 'no_soportado');
 
 export const drain = async (): Promise<RawNotificationEvent[]> => (native ? native.drain() : []);
 

@@ -92,6 +92,7 @@ export default function MainMenu() {
       icon: 'flag-outline',
       href: '/metas',
     },
+    { key: 'retos', title: 'Retos', sub: 'Gym · hoja de vida · código', icon: 'flame-outline', href: '/retos' },
     { key: 'biblioteca', title: 'Colección', sub: 'Pelis · series · libros', icon: 'film-outline', href: '/biblioteca' },
     {
       key: 'status',

@@ -93,7 +93,8 @@ export async function searchPosters(kind: string, title: string): Promise<Poster
   } else if (kind === 'libro') {
     results = await searchOpenLibrary(q);
   } else {
-    results = await searchWikipedia(`${q}${kind === 'pelicula' ? ' film' : ''}`);
+    const hint = kind === 'pelicula' ? ' film' : kind === 'juego' ? ' video game' : '';
+    results = await searchWikipedia(`${q}${hint}`);
     if (results.length === 0) results = await searchWikipedia(q);
   }
   const seen = new Set<string>();
@@ -127,3 +128,50 @@ export async function cachePosters(db: SQLiteDatabase, items: LibraryItem[]): Pr
 
 /** Fuente para <Image>: si es un enlace, con el User-Agent que pide Wikimedia. */
 export const posterSource = (uri: string) => (isRemote(uri) ? { uri, headers: POSTER_HEADERS } : { uri });
+
+// ─── Póster automático (lo usa Saiky al guardar una reseña) ──────────────────
+
+const words = (t: string) =>
+  new Set(
+    t
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/\(.*?\)/g, ' ')
+      .replace(/[^a-z0-9 ]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 1 && !['the', 'film', 'el', 'la', 'los', 'las', 'de', 'tv', 'series', 'video', 'game'].includes(w)),
+  );
+
+/** Qué tanto se parece el título de un resultado al que buscamos (0–1). */
+function matchScore(option: PosterOption, query: string): number {
+  const a = words(option.title);
+  const b = words(query);
+  if (!a.size || !b.size) return 0;
+  let common = 0;
+  for (const w of b) if (a.has(w)) common++;
+  return common / Math.max(b.size, Math.min(a.size, b.size + 2));
+}
+
+/**
+ * Busca y descarga el póster sin preguntar. Prueba con cada título (el original en inglés suele
+ * encontrar mejor que el de Colombia) y solo acepta un resultado que se parezca de verdad:
+ * es mejor quedarse sin imagen que poner la de otra película.
+ */
+export async function autoPoster(kind: string, titles: (string | null | undefined)[]): Promise<string | null> {
+  for (const t of titles) {
+    if (!t?.trim()) continue;
+    const options = await searchPosters(kind, t);
+    const best = options
+      .map((o) => ({ o, score: matchScore(o, t) }))
+      .sort((x, y) => y.score - x.score)[0];
+    if (best && best.score >= 0.5) {
+      try {
+        return await downloadPoster(best.o.url);
+      } catch {
+        return best.o.url; // sin descarga: queda el enlace y se baja después (cachePosters)
+      }
+    }
+  }
+  return null;
+}

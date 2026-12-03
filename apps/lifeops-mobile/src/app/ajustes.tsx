@@ -10,6 +10,7 @@ import type { Account, Recurring } from '@/db/types';
 import { formatCop, formatMoney, parseCopInput, toCop } from '@/domain/money';
 import { Btn, Chip, Field, HpBar, Panel, Screen, SectionLabel } from '@/ui/components';
 import { C, T } from '@/ui/theme';
+import { requestSaikyTile } from '../../modules/notification-listener';
 
 export default function AjustesScreen() {
   const db = useSQLiteContext();
@@ -127,6 +128,26 @@ export default function AjustesScreen() {
       <Text style={[T.small, { fontSize: 12 }]}>
         Automático: compras de Rappi/Falabella y movimientos de Bancolombia se registran solos. Lo dudoso igual va a Confirmar.
       </Text>
+
+      <SectionLabel>Saiky en el panel rápido</SectionLabel>
+      <Text style={[T.small, { fontSize: 12 }]}>
+        Un botón junto al wifi y la linterna: lo tocas y Saiky abre escuchando. Hablas, te callas y él envía solo.
+      </Text>
+      <Btn
+        label="Agregar botón de Saiky"
+        variant="ghost"
+        onPress={async () => {
+          const r = await requestSaikyTile();
+          const msg = {
+            agregado: 'Listo: ya está en tu panel rápido.',
+            ya_estaba: 'Ya lo tenías en el panel rápido.',
+            rechazado: 'No se agregó. Puedes ponerlo a mano: baja el panel rápido → lápiz (editar) → arrastra "Saiky".',
+            no_soportado: 'Tu Android no deja pedirlo desde la app. Ponlo a mano: baja el panel rápido → lápiz (editar) → arrastra "Saiky".',
+            error: 'No se pudo pedir. Ponlo a mano: baja el panel rápido → lápiz (editar) → arrastra "Saiky".',
+          }[r];
+          Alert.alert('Saiky', msg);
+        }}
+      />
 
       <SectionLabel>Límites mensuales</SectionLabel>
       <Field

@@ -43,10 +43,21 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] Voz: grabación para dictado (mono 16 kHz, fuente voice_recognition), vocabulario propio en la transcripción, respaldo automático de modelo (gpt-transcribe → gpt-4o-mini-transcribe → whisper-1) y error real de OpenAI en pantalla
 - [x] El Sistema: herramientas consultar_metas, abonar_meta, marcar_paso_meta; reseñas con decimal y colección; sabe que el texto viene de dictado
 
+## Hecho (3 dic 2026, tarde)
+
+- [x] Saiky en la Colección: le cuentas la obra, tu nota y tu opinión; corrige ortografía y puntuación sin cambiar tus palabras, busca y pone el póster solo, y si ya existe la actualiza. También consulta ("¿cuántas películas vi este año?") y edita reseñas
+- [x] Saiky en Metas: crear meta (con pasos), agregar paso, marcar lograda / en espera / descartada
+- [x] Salud › Cuerpo: subir el PDF (o foto) del informe de Smart Fit; la IA saca peso, grasa, músculo, agua, IMC, grasa visceral, metabolismo basal y edad metabólica; se revisa y se guarda con la fecha del informe
+- [x] Avatar: silueta que cambia con peso, grasa y músculo reales; vista Inicio / Hoy / Meta, con nivel y título
+- [x] Logros: notificación al desbloquear uno; 15 logros nuevos (colección, metas, peso, Saiky, retos)
+- [x] Retos propios (menú → Retos): diarios o semanales, con racha. Se miden solos: gym, hora de levantarse / dormir / llegar al trabajo, estudio, comidas registradas, calorías en la meta, días sin gastar en salidas, pesarse, abonos a metas, obras terminadas. Manuales: hoja de vida, aprender algo, reto de código (Saiky lo propone)
+- [x] Botón "Saiky" en el panel rápido de Android (Ajustes → Saiky en el panel rápido): abre Saiky escuchando, corta solo al quedarte callado y envía
+
 ## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
 
 - [x] (3 dic) **Saiky 1.0**: nombre Saiky; fase 1 de observabilidad (trazas, Laboratorio en el menú, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8)
 - [ ] RAG con embeddings sobre mis datos (plan, reseñas, metas, notas)
+- [x] (3 dic) Botón de Saiky en el panel rápido (abre escuchando)
 - [ ] "Hola Saiky": palabra de activación y reconocimiento de mi voz (Picovoice; necesito crear mi AccessKey)
 - [x] (3 dic) Comandos rápidos sin IA: "me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10" → marcador al instante
 - [ ] Fase 2: router de intención con IA barata + herramientas por grupo
@@ -58,7 +69,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [ ] Gráficas de gasto por mes y de proyección de deudas
 
 ### Logros y hábitos
-- [ ] Notificación cuando se desbloquea un logro
+- [x] (3 dic) Notificación cuando se desbloquea un logro
 
 ### Salud (la IA acompaña, no hay que ser especialista)
 - [x] (2 dic) Calorías de comidas más precisas: foto **+ texto** juntos. Escribir qué fue ("tostadas de miel, Vive 100 Cero, Yox") y/o subir foto, y un botón "Calcular" que estime con ambos
@@ -69,9 +80,9 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [ ] Estado del sueño con caritas de ánimo (feliz, cansado, triste…) y estadística de sueño + ánimo
 - [ ] Coach de ejercicio y dieta: plan del día sugerido por la IA según peso, meta y lo que ya comió
 - [ ] Registro de rutina de gym por voz: "hice pierna: sentadilla 4x10 con 60 kg…"
-- [ ] Subir el PDF de Smart Fit desde la app y que la IA extraiga las medidas
+- [x] (3 dic) Subir el PDF de Smart Fit desde la app y que la IA extraiga las medidas
 - [ ] Progreso en el gym por ejercicio (series, peso, récords)
-- [ ] Avatar que cambie con el peso y las medidas
+- [x] (3 dic) Avatar que cambie con el peso y las medidas (v1: silueta; falta ropa/accesorios por nivel)
 
 ### Reloj Honor (Honor Health)
 Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escribe en Health Connect** en Android

@@ -89,16 +89,23 @@ const VOICE_PRESET = {
   sampleRate: 16000,
   numberOfChannels: 1,
   bitRate: 64000,
+  isMeteringEnabled: true,
   android: { ...RecordingPresets.HIGH_QUALITY.android, audioSource: 'voice_recognition' as const },
 };
 
 export default function AsistenteScreen() {
   const db = useSQLiteContext();
-  const { tema } = useLocalSearchParams<{ tema?: string }>();
+  const { tema, voz, t: vozToken, pregunta } = useLocalSearchParams<{ tema?: string; voz?: string; t?: string; pregunta?: string }>();
+  // Modo voz: se abrió desde el botón del panel rápido. Escucha, corta solo al quedarse callado y envía.
+  const voiceMode = useRef(false);
+  const heardVoice = useRef(false);
+  const lastLoudAt = useRef(0);
+  // send() se declara más abajo; el modo voz lo llama a través de esta referencia.
+  const sendRef = useRef<(spoken?: string) => void>(() => undefined);
   const health = tema === 'salud';
   const scroll = useRef<ScrollViewInstance>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(pregunta ?? '');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const previousId = useRef<string | null>(null);
@@ -122,6 +129,11 @@ export default function AsistenteScreen() {
   const spend = spendData ?? { used: 0, budget: DEFAULT_BUDGET_USD };
   const { data: keyStatus, reload: reloadKey } = useLoader(loadKeyStatus);
   const [testingKey, setTestingKey] = useState(false);
+
+  const push = (m: NewMsg) => {
+    setMessages((prev) => [...prev, { ...m, id: nextId++ } as Msg]);
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80);
+  };
 
   const markKey = async (status: 'ok' | 'error') => {
     await setSetting(db, 'ai_key_status', status);
@@ -169,7 +181,10 @@ export default function AsistenteScreen() {
         await endTrace(db, voiceTrace, said ? 'ok' : 'error', { finalText: said || null, error: said ? null : 'Transcripción vacía' });
         await setSetting(db, 'ai_audio_seconds', String(Number(await getSetting(db, 'ai_audio_seconds', '0')) + seconds));
         await refreshSpend();
-        if (said) setText((prev) => (prev ? `${prev} ${said}` : said));
+        if (said && voiceMode.current) {
+          voiceMode.current = false;
+          sendRef.current(said);
+        } else if (said) setText((prev) => (prev ? `${prev} ${said}` : said));
       } catch (e) {
         const msg = e instanceof AiError ? e.message : `No se pudo transcribir: ${String(e)}`;
         await recordModelCall(db, voiceTrace, { step: 0, model: getTranscribeModel() ?? 'transcripción', audioSeconds: seconds, latencyMs: clock() - t0, ok: false, error: msg });
@@ -186,20 +201,43 @@ export default function AsistenteScreen() {
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
+      heardVoice.current = false;
+      lastLoudAt.current = clock();
     } catch (e) {
       push({ role: 'error', text: `No se pudo grabar: ${e instanceof Error ? e.message : String(e)}` });
     }
   };
 
+  // Botón del panel rápido: cada toque trae un t nuevo y arranca a escuchar.
+  useEffect(() => {
+    if (voz !== '1' || recState.isRecording || transcribing) return;
+    voiceMode.current = true;
+    const id = setTimeout(() => void toggleMic(), 250);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voz, vozToken]);
+
+  // Corte automático en modo voz: después de oír la voz, 1,8 s de silencio terminan la grabación (máximo 60 s).
+  useEffect(() => {
+    if (!voiceMode.current || !recState.isRecording) return;
+    const now = clock();
+    const level = recState.metering ?? -160;
+    if (level > -38) {
+      heardVoice.current = true;
+      lastLoudAt.current = now;
+    }
+    const elapsed = recState.durationMillis ?? 0;
+    if ((heardVoice.current && now - lastLoudAt.current > 1800) || elapsed > 60_000) {
+      voiceMode.current = voiceMode.current && heardVoice.current; // sin voz no se envía nada
+      setTimeout(() => void toggleMic(), 0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recState.metering, recState.durationMillis, recState.isRecording]);
+
   /** Power up / Power down opcional. El feedback implícito (repetición, frustración, corrección) se detecta solo. */
   const rate = (msgId: number, trace: number, rating: 1 | -1 | null) => {
     setMessages((prev) => prev.map((x) => (x.id === msgId && x.role === 'assistant' ? { ...x, rating: rating ?? undefined } : x)));
     void rateTrace(db, trace, rating);
-  };
-
-  const push = (m: NewMsg) => {
-    setMessages((prev) => [...prev, { ...m, id: nextId++ } as Msg]);
-    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80);
   };
 
   // Modelo de la conversación actual: se elige por el primer mensaje (chat normal o análisis).
@@ -312,10 +350,10 @@ export default function AsistenteScreen() {
     }
   };
 
-  const send = () => {
-    const t = text.trim();
+  const send = (spoken?: string) => {
+    const t = (spoken ?? text).trim();
     if (!t || busy || pending) return;
-    setText('');
+    if (spoken == null) setText('');
     push({ role: 'user', text: t });
     currentTask.current = taskForMessage(t);
     void guard(async () => {
@@ -354,6 +392,10 @@ export default function AsistenteScreen() {
       await handleTurn(turn, 0);
     });
   };
+
+  useEffect(() => {
+    sendRef.current = send;
+  });
 
   const resolvePending = (accepted: boolean) => {
     const p = pending;
@@ -542,7 +584,7 @@ export default function AsistenteScreen() {
               />
             </View>
           </Pressable>
-          <Pressable onPress={send} disabled={busy || !!pending} accessibilityLabel="Enviar">
+          <Pressable onPress={() => send()} disabled={busy || !!pending} accessibilityLabel="Enviar">
             <View style={[s.send, (busy || pending) && { opacity: 0.4 }]}>
               <Ionicons name="arrow-up" size={22} color={C.acidInk} style={{ transform: [{ skewX: UNSKEW }] }} />
             </View>

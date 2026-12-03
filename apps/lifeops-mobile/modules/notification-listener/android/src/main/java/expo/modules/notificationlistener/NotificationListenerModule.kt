@@ -3,7 +3,11 @@ package expo.modules.notificationlistener
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.app.StatusBarManager
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.provider.Settings
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
@@ -36,6 +40,42 @@ class NotificationListenerModule : Module() {
       val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       ctx.startActivity(intent)
       null
+    }
+
+    /**
+     * Pide a Android agregar el botón "Saiky" al panel rápido (Android 13+ muestra un diálogo).
+     * Resuelve: "agregado", "ya_estaba", "rechazado", "no_soportado" o "error".
+     */
+    AsyncFunction("requestSaikyTile") { promise: Promise ->
+      val ctx = context
+      if (ctx == null || Build.VERSION.SDK_INT < 33) {
+        promise.resolve("no_soportado")
+        return@AsyncFunction
+      }
+      val sbm = ctx.getSystemService(StatusBarManager::class.java)
+      if (sbm == null) {
+        promise.resolve("no_soportado")
+        return@AsyncFunction
+      }
+      try {
+        sbm.requestAddTileService(
+          ComponentName(ctx, SaikyTileService::class.java),
+          "Saiky",
+          Icon.createWithResource(ctx, R.drawable.ic_saiky_tile),
+          ctx.mainExecutor,
+        ) { result ->
+          promise.resolve(
+            when (result) {
+              StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "agregado"
+              StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "ya_estaba"
+              StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "rechazado"
+              else -> "error"
+            }
+          )
+        }
+      } catch (e: Exception) {
+        promise.resolve("error")
+      }
     }
 
     /** Entrega las notificaciones guardadas mientras la app estaba cerrada, y vacía la cola. */

@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { seedChallengesOnce } from './challenges';
 import { seedBodyOnce, seedDatabase, seedEventsOnce, seedGoalsOnce, seedLibraryOnce } from './seed';
 
 // Migraciones versionadas con PRAGMA user_version.
@@ -328,6 +329,42 @@ const MIGRATIONS: string[] = [
     note TEXT
   );
   `,
+  // v9: informe completo de bioimpedancia (PDF de Smart Fit leído con IA).
+  `
+  ALTER TABLE body_metrics ADD COLUMN fat_kg REAL;
+  ALTER TABLE body_metrics ADD COLUMN lean_kg REAL;
+  ALTER TABLE body_metrics ADD COLUMN water_l REAL;
+  ALTER TABLE body_metrics ADD COLUMN bmi REAL;
+  ALTER TABLE body_metrics ADD COLUMN visceral_fat REAL;
+  ALTER TABLE body_metrics ADD COLUMN bmr_kcal INTEGER;
+  ALTER TABLE body_metrics ADD COLUMN metabolic_age INTEGER;
+  -- 'manual' | 'smartfit_pdf' | 'semilla'
+  ALTER TABLE body_metrics ADD COLUMN source TEXT;
+  `,
+  // v10: retos propios (gym 5 veces por semana, levantarse a la hora, 1 hoja de vida al día...). Ver src/db/challenges.ts.
+  `
+  CREATE TABLE challenges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    period TEXT NOT NULL DEFAULT 'semana' CHECK (period IN ('dia','semana')),
+    target INTEGER NOT NULL DEFAULT 1 CHECK (target > 0),
+    target_time TEXT,
+    -- Umbral según el tipo: minutos de estudio, comidas mínimas, límite de kcal...
+    threshold REAL,
+    category TEXT NOT NULL DEFAULT 'otro',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+
+  CREATE TABLE challenge_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    challenge_id INTEGER NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
+    at TEXT NOT NULL,
+    note TEXT
+  );
+  CREATE INDEX idx_challenge_checks ON challenge_checks(challenge_id, at);
+  `,
 ];
 
 export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
@@ -349,4 +386,5 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
   await seedBodyOnce(db);
   await seedGoalsOnce(db);
   await seedLibraryOnce(db);
+  await seedChallengesOnce(db);
 }

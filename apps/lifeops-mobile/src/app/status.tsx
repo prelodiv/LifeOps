@@ -3,7 +3,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { getStatsRaw, getUnlockedAchievements, getWeekSummary, syncAchievements } from '@/db/repo';
+import { getStatsRaw, getUnlockedAchievements, getWeekSummary } from '@/db/repo';
+import { checkAchievements } from '@/notifications/achievement-watch';
 import { dailyBaseKcal, exerciseKcal } from '@/domain/calories';
 import { formatCop } from '@/domain/money';
 import { achievements, attributes, baseMetrics, levelFromXp, titleFor, totalXp } from '@/domain/rpg';
@@ -32,10 +33,7 @@ async function loadStatus(db: SQLiteDatabase) {
   const [raw, week, unlockedRows] = await Promise.all([getStatsRaw(db), getWeekSummary(db), getUnlockedAchievements(db)]);
   const m = baseMetrics(raw);
   const list = achievements(raw, m);
-  const fresh = await syncAchievements(
-    db,
-    list.filter((a) => a.unlocked).map((a) => a.key),
-  );
+  const fresh = (await checkAchievements(db)).map((a) => a.key);
   const unlockedAt = new Map(unlockedRows.map((r) => [r.key, r.unlocked_at]));
   const xp = totalXp(raw, m);
 

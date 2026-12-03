@@ -110,6 +110,14 @@ export interface BodyMetric {
   body_fat_pct: number | null;
   muscle_kg: number | null;
   notes: string | null;
+  fat_kg: number | null;
+  lean_kg: number | null;
+  water_l: number | null;
+  bmi: number | null;
+  visceral_fat: number | null;
+  bmr_kcal: number | null;
+  metabolic_age: number | null;
+  source: string | null;
 }
 
 export interface ExerciseRoutine {

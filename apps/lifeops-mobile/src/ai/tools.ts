@@ -21,6 +21,17 @@ import {
   deleteMeal,
   deleteTransaction,
   saveLibraryItem,
+  getLibrary,
+  getYearSummary,
+  itemYear,
+  setLibraryCover,
+  saveGoal,
+  addGoalStep,
+  setGoalStatus,
+  type GoalCategory,
+  type GoalStatus,
+  type GoalTracking,
+  type LibraryItem,
   getGoals,
   getGoalDetail,
   addGoalContribution,
@@ -44,11 +55,20 @@ import {
   stopActivity,
   toDateKey,
 } from '@/db/repo';
+import {
+  checkChallenge,
+  getChallengeViews,
+  saveChallenge,
+  type ChallengeCategory,
+  type ChallengeKind,
+  type ChallengePeriod,
+} from '@/db/challenges';
 import { ACTIVITY_LABEL, type Debt } from '@/db/types';
 import { EXERCISES, exerciseKcalFor, type Intensity } from '@/domain/calories';
 import { findFoods } from '@/domain/foods';
 import { MARKER_KINDS, MEAL_MARKERS, markerLabel } from '@/domain/markers';
 import { syncReminders } from '@/notifications/reminders';
+import { autoPoster } from '@/ui/posters';
 
 type JsonSchema = {
   type: 'object';
@@ -113,6 +133,16 @@ async function findDebt(db: SQLiteDatabase, name: string, cardsOnly = false): Pr
     debts.find((d) => d.name.toLowerCase().includes(q) || d.creditor.toLowerCase().includes(q));
   if (!match) throw new ToolArgError(`No encontré la deuda "${name}". Opciones: ${debts.map((d) => d.name).join(', ')}.`);
   return match;
+}
+
+/** Busca una obra de la Colección por título aproximado. */
+async function findLibraryItem(db: SQLiteDatabase, title: string, required: boolean): Promise<LibraryItem | null> {
+  const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)/g, '').trim();
+  const q = norm(title);
+  const all = await getLibrary(db);
+  const match = all.find((i) => norm(i.title) === q) ?? all.find((i) => norm(i.title).includes(q) || q.includes(norm(i.title)));
+  if (!match && required) throw new ToolArgError(`No encontré "${title}" en la Colección.`);
+  return match ?? null;
 }
 
 const cop = (n: number) => `$${n.toLocaleString('es-CO')}`;
@@ -321,36 +351,297 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'registrar_resena',
-    description: 'Agrega una película, serie, libro, anime o juego a la Colección con nota (0.0 a 10.0, con un decimal) y opinión.',
+    description:
+      'Guarda en la Colección una película, serie, libro, anime o juego con nota (0.0 a 10.0, un decimal) y la opinión del usuario. ' +
+      'La app busca y pone sola el póster oficial. Si la obra ya existe, la actualiza (no la duplica).',
     parameters: {
       type: 'object',
       properties: {
         tipo: { type: 'string', description: 'Tipo.', enum: ['pelicula', 'serie', 'libro', 'anime', 'juego', 'otro'] },
-        titulo: { type: 'string', description: 'Título.' },
+        titulo: { type: 'string', description: 'Título como se conoce en Colombia/Latinoamérica (ej. "La nueva Focker").' },
+        titulo_original: {
+          type: 'string',
+          description: 'Título original o en inglés si lo sabes (ej. "Focker In-Law"); sirve para encontrar el póster. Vacío si no lo sabes.',
+        },
         estado: { type: 'string', description: 'Estado.', enum: ['terminado', 'en_curso', 'pendiente', 'abandonado'] },
-        calificacion: { type: 'number', description: 'Nota de 0.0 a 10.0, un decimal (ej. 7 o 8.5).' },
+        calificacion: { type: 'number', description: 'La nota que dio el usuario, de 0.0 a 10.0, un decimal (ej. 7 o 8.5).' },
         coleccion: { type: 'string', description: 'Colección opcional (ej. "Maratón Hunger Games"). Si no la dice, no la pongas: se agrupa por año.' },
-        opinion: { type: 'string', description: 'La opinión del usuario, con sus palabras.' },
+        opinion: {
+          type: 'string',
+          description:
+            'La opinión del usuario con SUS palabras, solo con ortografía, tildes, mayúsculas y puntuación corregidas y frases ordenadas. ' +
+            'Prohibido resumir, agregar ideas, quitar ideas o cambiar su tono, groserías o jerga.',
+        },
       },
       required: ['tipo', 'titulo'],
     },
     writes: true,
-    summarize: (a) => `Colección: ${a.titulo}${a.calificacion != null ? ` (${Number(a.calificacion).toFixed(1)}/10)` : ''}`,
-    run: (db, a) => {
+    summarize: (a) =>
+      `Colección: ${a.titulo}${a.calificacion != null ? ` (${Number(a.calificacion).toFixed(1)}/10)` : ''}${a.opinion ? `\n"${String(a.opinion)}"` : ''}`,
+    run: async (db, a) => {
       const rating = num(a, 'calificacion');
       if (rating != null && (rating < 0 || rating > 10)) throw new ToolArgError('La nota va de 0.0 a 10.0.');
+      const kind = str(a, 'tipo')!;
+      const title = str(a, 'titulo')!;
       const estado = str(a, 'estado', false) ?? 'terminado';
-      return saveLibraryItem(db, null, {
-        kind: str(a, 'tipo')!,
-        title: str(a, 'titulo')!,
+      const existing = await findLibraryItem(db, title, false);
+      const id = await saveLibraryItem(db, existing?.id ?? null, {
+        kind,
+        title: existing?.title ?? title,
         status: estado,
-        rating,
-        opinion: str(a, 'opinion', false),
-        coverUri: null,
-        finishedOn: estado === 'terminado' ? toDateKey(new Date()) : null,
-        collection: str(a, 'coleccion', false),
+        rating: rating ?? existing?.rating ?? null,
+        opinion: str(a, 'opinion', false) ?? existing?.opinion ?? null,
+        coverUri: existing?.cover_uri ?? null,
+        finishedOn: existing?.finished_on ?? (estado === 'terminado' ? toDateKey(new Date()) : null),
+        collection: str(a, 'coleccion', false) ?? existing?.collection ?? null,
       });
+      let poster = existing?.cover_uri ? 'ya tenía' : 'no encontrado';
+      if (!existing?.cover_uri) {
+        const uri = await autoPoster(kind, [str(a, 'titulo_original', false), title]);
+        if (uri) {
+          await setLibraryCover(db, id, uri);
+          poster = 'puesto';
+        }
+      }
+      return {
+        id,
+        accion: existing ? 'actualizada' : 'nueva',
+        poster,
+        nota: poster === 'no encontrado' ? 'Dile que no encontré el póster y que puede buscarlo en Colección → editar.' : undefined,
+      };
     },
+  },
+  {
+    name: 'consultar_coleccion',
+    description:
+      'Consulta la Colección: resumen por año (cuántas películas/series/libros terminó y su promedio), lista de obras con nota y opinión, o busca una por título.',
+    parameters: {
+      type: 'object',
+      properties: {
+        anio: { type: 'integer', description: 'Año (ej. 2026). Por defecto el actual.' },
+        tipo: { type: 'string', description: 'Filtrar por tipo.', enum: ['pelicula', 'serie', 'libro', 'anime', 'juego', 'otro'] },
+        buscar: { type: 'string', description: 'Parte del título para buscar una obra.' },
+      },
+      required: [],
+    },
+    writes: false,
+    summarize: () => 'Consultar la Colección',
+    run: async (db, a) => {
+      const year = String(num(a, 'anio') ?? new Date().getFullYear());
+      const tipo = str(a, 'tipo', false);
+      const q = str(a, 'buscar', false)?.toLowerCase();
+      const all = await getLibrary(db);
+      const items = all.filter(
+        (i) => (q ? i.title.toLowerCase().includes(q) : itemYear(i) === year) && (!tipo || i.kind === tipo),
+      );
+      return {
+        anio: q ? undefined : year,
+        resumen: q ? undefined : (await getYearSummary(db, year)).map((r) => ({ tipo: r.kind, terminadas: r.n, promedio: r.avg ? Math.round(r.avg * 10) / 10 : null })),
+        obras: items.slice(0, 40).map((i) => ({
+          id: i.id,
+          titulo: i.title,
+          tipo: i.kind,
+          estado: i.status,
+          nota: i.rating,
+          opinion: i.opinion,
+          coleccion: i.collection,
+          fecha: i.finished_on,
+          tiene_poster: !!i.cover_uri,
+        })),
+      };
+    },
+  },
+  {
+    name: 'editar_resena',
+    description: 'Cambia la nota, la opinión, el estado o la colección de una obra que ya está en la Colección. Busca por título.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'Título (o parte) de la obra.' },
+        calificacion: { type: 'number', description: 'Nueva nota 0.0–10.0.' },
+        opinion: {
+          type: 'string',
+          description: 'Opinión completa nueva, con las palabras del usuario y solo ortografía y puntuación corregidas. Si quiere AGREGAR algo, une la anterior con lo nuevo.',
+        },
+        estado: { type: 'string', description: 'Estado.', enum: ['terminado', 'en_curso', 'pendiente', 'abandonado'] },
+        coleccion: { type: 'string', description: 'Colección.' },
+      },
+      required: ['titulo'],
+    },
+    writes: true,
+    summarize: (a) =>
+      `Editar "${a.titulo}"${a.calificacion != null ? ` · nota ${Number(a.calificacion).toFixed(1)}` : ''}${a.opinion ? `\n"${String(a.opinion)}"` : ''}`,
+    run: async (db, a) => {
+      const item = (await findLibraryItem(db, str(a, 'titulo')!, true))!;
+      const rating = num(a, 'calificacion');
+      if (rating != null && (rating < 0 || rating > 10)) throw new ToolArgError('La nota va de 0.0 a 10.0.');
+      const estado = str(a, 'estado', false) ?? item.status;
+      await saveLibraryItem(db, item.id, {
+        kind: item.kind,
+        title: item.title,
+        status: estado,
+        rating: rating ?? item.rating,
+        opinion: str(a, 'opinion', false) ?? item.opinion,
+        coverUri: item.cover_uri,
+        finishedOn: item.finished_on ?? (estado === 'terminado' ? toDateKey(new Date()) : null),
+        collection: str(a, 'coleccion', false) ?? item.collection,
+      });
+      return { id: item.id, titulo: item.title };
+    },
+  },
+  {
+    name: 'crear_meta',
+    description:
+      'Crea una meta nueva (viaje, moto, cuerpo, deudas, trabajo, hogar). Seguimiento: ahorro (necesita monto), peso (necesita peso objetivo), deudas, o pasos.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'Nombre corto de la meta.' },
+        categoria: { type: 'string', description: 'Categoría.', enum: ['viaje', 'moto', 'cuerpo', 'deudas', 'trabajo', 'hogar', 'otro'] },
+        seguimiento: { type: 'string', description: 'Cómo se mide el avance.', enum: ['ahorro', 'peso', 'deudas', 'pasos'] },
+        monto_objetivo: { type: 'integer', description: 'Pesos, si es de ahorro.' },
+        peso_objetivo: { type: 'number', description: 'Kg, si es de peso.' },
+        plazo: { type: 'string', description: 'Texto libre: "6 meses", "2027".' },
+        fecha_objetivo: { type: 'string', description: 'YYYY-MM-DD si dio una fecha.' },
+        por_que: { type: 'string', description: 'Por qué la quiere, con sus palabras.' },
+        pasos: { type: 'string', description: 'Pasos separados por " | " (ej. "Sacar pase | Cotizar | Ahorrar la inicial").' },
+        depende_de: { type: 'integer', description: 'Id de otra meta que tiene que pasar primero.' },
+      },
+      required: ['titulo', 'categoria', 'seguimiento'],
+    },
+    writes: true,
+    summarize: (a) =>
+      `Meta nueva: ${a.titulo}${a.monto_objetivo ? ` · ${cop(Number(a.monto_objetivo))}` : ''}${a.peso_objetivo ? ` · ${a.peso_objetivo} kg` : ''}${a.pasos ? `\nPasos: ${String(a.pasos).split('|').map((x) => x.trim()).join(', ')}` : ''}`,
+    run: async (db, a) => {
+      const tracking = str(a, 'seguimiento') as GoalTracking;
+      const fecha = str(a, 'fecha_objetivo', false);
+      if (fecha && !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new ToolArgError('"fecha_objetivo" debe ser YYYY-MM-DD.');
+      const id = await saveGoal(
+        db,
+        null,
+        {
+          title: str(a, 'titulo')!,
+          category: str(a, 'categoria') as GoalCategory,
+          tracking,
+          targetAmount: a.monto_objetivo != null ? int(a, 'monto_objetivo') : null,
+          startValue: tracking === 'peso' ? await getLatestWeight(db) : null,
+          targetValue: num(a, 'peso_objetivo'),
+          horizon: str(a, 'plazo', false),
+          targetDate: fecha,
+          why: str(a, 'por_que', false),
+          notes: null,
+          blockedBy: num(a, 'depende_de'),
+        },
+        (str(a, 'pasos', false) ?? '').split('|'),
+      );
+      return { id };
+    },
+  },
+  {
+    name: 'agregar_paso_meta',
+    description: 'Agrega un paso a una meta existente. Usa consultar_metas para el id.',
+    parameters: {
+      type: 'object',
+      properties: { meta_id: { type: 'integer', description: 'Id de la meta.' }, paso: { type: 'string', description: 'El paso.' } },
+      required: ['meta_id', 'paso'],
+    },
+    writes: true,
+    summarize: (a) => `Paso nuevo en la meta #${a.meta_id}: ${a.paso}`,
+    run: async (db, a) => {
+      await addGoalStep(db, int(a, 'meta_id'), str(a, 'paso')!);
+      return { ok: true };
+    },
+  },
+  {
+    name: 'cambiar_estado_meta',
+    description: 'Marca una meta como lograda, en espera, descartada o de nuevo activa.',
+    parameters: {
+      type: 'object',
+      properties: {
+        meta_id: { type: 'integer', description: 'Id de la meta.' },
+        estado: { type: 'string', description: 'Estado nuevo.', enum: ['activa', 'en_espera', 'lograda', 'descartada'] },
+      },
+      required: ['meta_id', 'estado'],
+    },
+    writes: true,
+    summarize: (a) => `Meta #${a.meta_id} → ${String(a.estado).replace('_', ' ')}`,
+    run: async (db, a) => {
+      await setGoalStatus(db, int(a, 'meta_id'), str(a, 'estado') as GoalStatus);
+      return { ok: true };
+    },
+  },
+  {
+    name: 'consultar_retos',
+    description:
+      'Lista los retos de Deivid (gym por semana, hora de levantarse, hoja de vida diaria, aprender algo, reto de código...) con lo que lleva en el periodo, si ya lo cumplió y su racha.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    writes: false,
+    summarize: () => 'Consultar retos',
+    run: async (db) =>
+      (await getChallengeViews(db)).map((c) => ({
+        id: c.id,
+        reto: c.title,
+        tipo: c.kind === 'manual' ? 'se marca a mano' : 'se mide solo con marcadores',
+        periodo: c.period,
+        lleva: `${c.done}/${c.target} ${c.periodLabel}`,
+        cumplido: c.met,
+        racha: c.streak,
+        mejor_racha: c.best,
+        detalle: c.hint,
+      })),
+  },
+  {
+    name: 'marcar_reto',
+    description:
+      'Marca como hecho un reto manual ("ya mandé la hoja de vida", "hoy aprendí X", "terminé el reto de código"). Usa consultar_retos para el id. Los retos automáticos (gym, despertar, estudio, comidas...) NO se marcan: se miden solos.',
+    parameters: {
+      type: 'object',
+      properties: {
+        reto_id: { type: 'integer', description: 'Id del reto.' },
+        nota: { type: 'string', description: 'Detalle corto en sus palabras (a qué empresa, qué aprendió, qué ejercicio).' },
+      },
+      required: ['reto_id'],
+    },
+    writes: true,
+    summarize: (a) => `Reto #${a.reto_id} hecho${a.nota ? `: ${a.nota}` : ''}`,
+    run: async (db, a) => ({ id: await checkChallenge(db, int(a, 'reto_id'), str(a, 'nota', false), nowLocalIso()) }),
+  },
+  {
+    name: 'crear_reto',
+    description:
+      'Crea un reto nuevo. Casi todo se mide solo con los datos de LiveOps (marcadores, comidas, gastos, estudio, peso, metas, colección); manual es para lo demás (hoja de vida, aprender algo). ' +
+      'periodo: dia o semana; meta: cuántas veces en el periodo (ej. gym 5 por semana; hoja de vida 1 por día).',
+    parameters: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'Nombre corto del reto.' },
+        tipo: {
+          type: 'string',
+          description:
+            'Cómo se mide: manual (lo marca él), gym, despertar/dormir/llegar_trabajo (con hora_objetivo), estudio (umbral = minutos al día), comidas (umbral = comidas al día), calorias (umbral = límite kcal), sin_salidas, pesarse, ahorro (abonos a metas), coleccion (obras terminadas).',
+          enum: ['manual', 'gym', 'despertar', 'dormir', 'llegar_trabajo', 'estudio', 'comidas', 'calorias', 'sin_salidas', 'pesarse', 'ahorro', 'coleccion'],
+        },
+        umbral: { type: 'number', description: 'Umbral según el tipo (minutos, comidas, kcal). Vacío = el de siempre.' },
+        periodo: { type: 'string', description: 'Periodo.', enum: ['dia', 'semana'] },
+        meta: { type: 'integer', description: 'Veces por periodo.' },
+        hora_objetivo: { type: 'string', description: 'HH:MM, solo para despertar.' },
+        categoria: { type: 'string', description: 'Categoría.', enum: ['salud', 'trabajo', 'aprender', 'codigo', 'plata', 'otro'] },
+      },
+      required: ['titulo', 'tipo', 'periodo', 'meta'],
+    },
+    writes: true,
+    summarize: (a) => `Reto nuevo: ${a.titulo} (${a.meta} por ${a.periodo === 'dia' ? 'día' : 'semana'}${a.hora_objetivo ? `, antes de ${a.hora_objetivo}` : ''})`,
+    run: async (db, a) => ({
+      id: await saveChallenge(db, null, {
+        title: str(a, 'titulo')!,
+        kind: str(a, 'tipo') as ChallengeKind,
+        period: str(a, 'periodo') as ChallengePeriod,
+        target: int(a, 'meta'),
+        targetTime: time(a, 'hora_objetivo'),
+        threshold: num(a, 'umbral'),
+        category: (str(a, 'categoria', false) ?? 'otro') as ChallengeCategory,
+      }),
+    }),
   },
   {
     name: 'registrar_ejercicio',

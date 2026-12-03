@@ -290,3 +290,109 @@ export async function estimateMeal(
     return { result: null, usage };
   }
 }
+
+// ─── Informe de Smart Fit (bioimpedancia) ────────────────────────────────────
+
+export interface BodyReport {
+  fecha: string | null;
+  peso_kg: number | null;
+  grasa_pct: number | null;
+  grasa_kg: number | null;
+  masa_libre_grasa_kg: number | null;
+  musculo_esqueletico_kg: number | null;
+  agua_l: number | null;
+  imc: number | null;
+  grasa_visceral: number | null;
+  metabolismo_basal_kcal: number | null;
+  edad_metabolica: number | null;
+  observaciones: string;
+  es_informe_corporal: boolean;
+}
+
+const nullableNumber = (description: string) => ({ type: ['number', 'null'], description });
+
+const BODY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'fecha',
+    'peso_kg',
+    'grasa_pct',
+    'grasa_kg',
+    'masa_libre_grasa_kg',
+    'musculo_esqueletico_kg',
+    'agua_l',
+    'imc',
+    'grasa_visceral',
+    'metabolismo_basal_kcal',
+    'edad_metabolica',
+    'observaciones',
+    'es_informe_corporal',
+  ],
+  properties: {
+    fecha: { type: ['string', 'null'], description: 'Fecha de la medición en YYYY-MM-DD, o null si no aparece.' },
+    peso_kg: nullableNumber('Peso en kg.'),
+    grasa_pct: nullableNumber('Porcentaje de grasa corporal (PGC).'),
+    grasa_kg: nullableNumber('Masa grasa en kg.'),
+    masa_libre_grasa_kg: nullableNumber('Masa libre de grasa / masa magra en kg.'),
+    musculo_esqueletico_kg: nullableNumber('Masa muscular esquelética en kg.'),
+    agua_l: nullableNumber('Agua corporal total en litros.'),
+    imc: nullableNumber('Índice de masa corporal.'),
+    grasa_visceral: nullableNumber('Nivel o área de grasa visceral, tal como sale.'),
+    metabolismo_basal_kcal: nullableNumber('Tasa metabólica basal en kcal.'),
+    edad_metabolica: nullableNumber('Edad metabólica en años.'),
+    observaciones: { type: 'string', description: 'Lo más útil del informe en 1–3 frases en español (recomendaciones, segmentos, etc.). Vacío si nada.' },
+    es_informe_corporal: { type: 'boolean', description: 'false si el archivo NO es un informe de composición corporal.' },
+  },
+} as const;
+
+const BODY_INSTRUCTIONS = [
+  'Lees informes de bioimpedancia (Smart Fit, InBody, Tanita) y extraes los valores EXACTOS que aparecen.',
+  '- Copia los números tal cual, con sus decimales. No calcules ni inventes: si un valor no aparece, null.',
+  '- Si el informe trae historial de varias fechas, usa SOLO la medición más reciente.',
+  '- Las fechas pueden venir como DD/MM/AAAA: conviértelas a YYYY-MM-DD.',
+].join('\n');
+
+/** Lee un PDF o una foto del informe de Smart Fit y devuelve las medidas. */
+export async function extractBodyReport(
+  model: string,
+  file: { base64: string; mime: string; name: string },
+): Promise<{ result: BodyReport | null; usage: ModelTurn['usage'] }> {
+  const key = await getApiKey();
+  if (!key) throw new AiError('Falta tu clave de OpenAI. Ponla en Ajustes → Asistente.');
+  const isPdf = file.mime === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const content: unknown[] = [
+    { type: 'input_text', text: 'Extrae las medidas de este informe de composición corporal.' },
+    isPdf
+      ? { type: 'input_file', filename: file.name || 'informe.pdf', file_data: `data:application/pdf;base64,${file.base64}` }
+      : { type: 'input_image', image_url: `data:${file.mime || 'image/jpeg'};base64,${file.base64}`, detail: 'high' },
+  ];
+  const res = await fetch(ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      instructions: BODY_INSTRUCTIONS,
+      input: [{ role: 'user', content }],
+      text: { format: { type: 'json_schema', name: 'informe_corporal', schema: BODY_SCHEMA, strict: true } },
+    }),
+  }).catch(() => {
+    throw new AiError('No hay conexión con OpenAI. Revisa el internet.');
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = json?.error?.message ? `: ${String(json.error.message).slice(0, 160)}` : '';
+    throw new AiError(res.status === 401 ? 'La clave de OpenAI no es válida.' : `OpenAI respondió con error (${json?.error?.code ?? res.status})${detail}`);
+  }
+  const usage = { input: json?.usage?.input_tokens ?? 0, output: json?.usage?.output_tokens ?? 0 };
+  const text: string = (json?.output ?? [])
+    .filter((o: { type: string }) => o.type === 'message')
+    .flatMap((o: { content?: { type: string; text?: string }[] }) => o.content ?? [])
+    .map((c: { text?: string }) => c.text ?? '')
+    .join('');
+  try {
+    return { result: JSON.parse(text) as BodyReport, usage };
+  } catch {
+    return { result: null, usage };
+  }
+}
