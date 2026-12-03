@@ -6,7 +6,19 @@
 
 Escrito el 2 dic 2026. Se actualiza al cerrar cada fase.
 
-> **Pausado el 2 dic 2026 por la noche** (Deivid salió). Para retomar: ver *Fase 1 → Estado*.
+## Saiky 1.0 (3 dic 2026) ✅
+
+- **Nombre**: el asistente pasa de "El Sistema" a **Saiky** (chat, menú, Salud, instrucciones).
+- **Fase 1 cerrada**: trazas, Laboratorio en la rueda del menú, feedback implícito,
+  ⚡ Power up/down cada 3–4 acciones y revisión estructurada cada 7–8.
+- **Camino rápido del orquestador** (`src/ai/quick-commands.ts`): un router de reglas corre ANTES
+  del modelo. "Saiky, me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10"
+  se marcan al instante, sin IA, a $0 y sin confirmación. Entiende "a las 4:30", "4 y media",
+  "5 y cuarto", "hace 20 minutos", mañana/tarde/noche, y si la hora queda en el futuro la pone ayer.
+  Si la frase trae plata, comida o varias cosas, va a la IA. En el Laboratorio aparece como
+  herramienta `rapido:<marcador>`.
+- Así, Saiky ya cubre del temario: 1 (API), 2 (Structured Outputs en comida), 3 (tool calling),
+  4 (orquestación: router determinista + LLM de respaldo) y 10 (observabilidad).
 
 ## Dónde estamos (dic 2026)
 
@@ -19,7 +31,8 @@ Escrito el 2 dic 2026. Se actualiza al cerrar cada fase.
 | Tope de gasto local | ✅ |
 | Structured Outputs | 🟡 solo en la estimación de comida (dic 2026) |
 | Voz | 🟡 pulsar para hablar; transcripción con respaldo de modelos (dic 2026) |
-| Observabilidad (fase 1) | 🟡 código escrito y compilando, **sin instalar** (pausada el 2 dic) |
+| Observabilidad (fase 1) | ✅ Saiky 1.0 |
+| Orquestación: camino rápido sin IA para marcadores | ✅ Saiky 1.0 |
 | Evals, memoria, RAG, workflows, palabra de activación | ❌ |
 
 ## Lo que ya hiciste en CX, con su nombre técnico
@@ -43,9 +56,7 @@ siguiente hasta poder explicar la anterior en una entrevista.
 
 ### Fase 1 — Observabilidad (temario 10) · *primero, porque sin datos no se mejora nada*
 
-**Estado (2 dic 2026): en el repo, compila y pasa lint, NO instalada en el teléfono.**
-Lo que falta para cerrarla: entrada al Laboratorio desde el menú o Ajustes, probarla en el
-teléfono con uso real, y revisar que la migración v8 corra bien sobre la base v7 instalada.
+**Estado (3 dic 2026): cerrada e instalada como parte de Saiky 1.0.**
 
 Hecho:
 - Migración **v8** (`src/db/schema.ts`): `ai_traces`, `ai_model_calls`, `ai_tool_calls`, `ai_reviews`.

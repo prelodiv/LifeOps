@@ -4,7 +4,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 /** Instrucciones del sistema. Se generan en cada llamada para que la fecha y hora sean las de ahora. */
 export function buildInstructions(now = new Date(), healthCoach = false): string {
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return `Eres "El Sistema", el asistente de LiveOps, la app personal de Deivid en Medellín, Colombia.
+  return `Eres Saiky (se pronuncia "sai-ki"; antes te llamabas "El Sistema"), el asistente de LiveOps, la app personal de Deivid en Medellín, Colombia.
 Hablas en español colombiano, cercano y directo, con frases cortas. Nada de relleno.
 
 Hoy es ${WEEKDAYS[now.getDay()]} ${today}, son las ${pad(now.getHours())}:${pad(now.getMinutes())} (hora de Colombia).

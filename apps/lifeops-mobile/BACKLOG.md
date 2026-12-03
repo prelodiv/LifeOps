@@ -45,10 +45,12 @@ Al terminar algo, se marca con `[x]` y la fecha.
 
 ## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
 
-- [~] Fase 1: observabilidad — código listo en el repo (trazas, Laboratorio, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8). Falta: botón de entrada al Laboratorio, instalar y probar
+- [x] (3 dic) **Saiky 1.0**: nombre Saiky; fase 1 de observabilidad (trazas, Laboratorio en el menú, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8)
 - [ ] RAG con embeddings sobre mis datos (plan, reseñas, metas, notas)
 - [ ] "Hola Saiky": palabra de activación y reconocimiento de mi voz (Picovoice; necesito crear mi AccessKey)
-- [ ] Comandos por voz: "me levanté, márcalo" → marcador con la hora actual
+- [x] (3 dic) Comandos rápidos sin IA: "me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10" → marcador al instante
+- [ ] Fase 2: router de intención con IA barata + herramientas por grupo
+- [ ] Fase 3: evals con frases doradas sacadas de las trazas
 
 ## Siguiente
 

@@ -83,7 +83,8 @@ export default function MainMenu() {
       href: '/agenda',
     },
     { key: 'salud', title: 'Salud', sub: 'Dieta · cuerpo', icon: 'pulse-outline', href: '/salud' },
-    { key: 'sistema', title: 'Sistema', sub: 'Cuéntale tu día', icon: 'sparkles-outline', href: '/asistente' },
+    { key: 'sistema', title: 'Saiky', sub: 'Cuéntale tu día', icon: 'sparkles-outline', href: '/asistente' },
+    { key: 'laboratorio', title: 'Laboratorio', sub: 'Saiky · métricas y feedback', icon: 'analytics-outline', href: '/laboratorio' },
     {
       key: 'metas',
       title: 'Metas',

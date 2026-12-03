@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { buildInstructions } from '@/ai/instructions';
 import { countAction, saveReview } from '@/ai/feedback-cadence';
 import { detectCorrection, detectImplicitFeedback } from '@/ai/implicit-feedback';
+import { parseQuickCommand } from '@/ai/quick-commands';
 import { addSpend, getSpentUsd, modelFor, taskForMessage, type AiTask } from '@/ai/models';
 import {
   AiError,
@@ -23,7 +24,8 @@ import {
 } from '@/ai/openai';
 import { clock, endTrace, rateTrace, recordModelCall, recordToolCall, setTraceText, startTrace, timed } from '@/ai/telemetry';
 import { executeTool, TOOL_BY_NAME } from '@/ai/tools';
-import { getSetting, setSetting } from '@/db/repo';
+import { addMarker, getSetting, setSetting, toDateKey } from '@/db/repo';
+import { markerLabel } from '@/domain/markers';
 import { emitDataChanged } from '@/notifications/bus';
 import { SlashHeader } from '@/ui/components';
 import { QuickFeedbackCard, ReviewCard } from '@/ui/feedback-cards';
@@ -319,6 +321,34 @@ export default function AsistenteScreen() {
     void guard(async () => {
       traceId.current = await startTrace(db, 'chat', t, currentTask.current);
       await detectImplicitFeedback(db, traceId.current, t);
+
+      // Camino rápido: comandos simples se ejecutan sin IA (gratis, instantáneo). Ver src/ai/quick-commands.ts.
+      const quick = parseQuickCommand(t, new Date());
+      if (quick) {
+        const t0 = clock();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const hhmm = `${pad(quick.at.getHours())}:${pad(quick.at.getMinutes())}`;
+        await addMarker(db, `${toDateKey(quick.at)} ${hhmm}:00`, quick.kind);
+        await recordToolCall(db, traceId.current, {
+          step: 0,
+          tool: `rapido:${quick.kind}`,
+          args: { hora: hhmm, dicha: quick.timeSaid },
+          writes: true,
+          decision: 'auto',
+          ok: true,
+          latencyMs: clock() - t0,
+        });
+        emitDataChanged();
+        const label = markerLabel(quick.kind);
+        push({ role: 'action', text: `⚡ ${label} · ${hhmm}`, ok: true });
+        const reply = `Listo: "${label}" a las ${hhmm}. Si la hora no es, dime "en realidad fue a las …".`;
+        push({ role: 'assistant', text: reply, traceId: traceId.current });
+        await endTrace(db, traceId.current, 'ok', { finalText: reply });
+        const kind = await countAction(db);
+        if (kind) setAsk({ kind, traceId: traceId.current });
+        return;
+      }
+
       await checkBudget();
       const turn = await tracedCall(0, [{ role: 'user', content: t }]);
       await handleTurn(turn, 0);
@@ -361,7 +391,7 @@ export default function AsistenteScreen() {
           ) : null}
           <SlashHeader
             kicker={`${health ? "Coach de salud" : "Asistente"} · US$${spend.used.toFixed(3)} de ${spend.budget}`}
-            title="El Sistema"
+            title="Saiky"
             menu
             right={
               <Pressable onPress={reset} hitSlop={12} accessibilityLabel="Nueva conversación">
@@ -489,7 +519,7 @@ export default function AsistenteScreen() {
             </View>
           ) : null}
 
-          {busy ? <Text style={[T.label, { color: C.hot }]}>El Sistema está pensando…</Text> : null}
+          {busy ? <Text style={[T.label, { color: C.hot }]}>Saiky está pensando…</Text> : null}
         </ScrollView>
 
         <View style={s.inputRow}>
