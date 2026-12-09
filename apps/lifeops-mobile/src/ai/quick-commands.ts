@@ -13,7 +13,13 @@ export interface QuickCommand {
   kind: string; // tipo de marcador (src/domain/markers.ts)
   at: Date;
   timeSaid: boolean; // true si dijo la hora; false = ahora
+  /** Detalle para el marcador: "Pecho" si dijo "hoy toca pecho". */
+  note: string | null;
 }
+
+/** "hoy toca pecho", "día de pierna", "voy a hacer espalda" → nota del marcador del gym. */
+const MUSCLE =
+  /\b(?:toca|tocan|dia de|voy a hacer|vamos con|hoy es|hago)\s+(pecho|espalda|pierna|piernas|brazo|brazos|hombro|hombros|biceps|triceps|gluteo|gluteos|abdomen|core|cardio|full ?body|torso|empuje|jalon)\b/;
 
 /** "Hola Saiky", "oye saiky", y lo que el dictado suele entender en vez de Saiky. */
 const WAKE = /^(hola|oye|hey|ey|ok)?\s*(saiky|saiki|saiqui|sayki|saik[iy]|psyki|psiki|zaiki)\b[\s,]*/;
@@ -25,7 +31,7 @@ const INTENTS: { kind: string; re: RegExp; evening?: boolean }[] = [
   { kind: 'llegue_trabajo', re: /\b(llegue|ya llegue|ya estoy|estoy) (al|en el|a la) (trabajo|camello|oficina)\b/ },
   { kind: 'sali_del_trabajo', re: /\b(sali|ya sali|me fui) (del|de la) (trabajo|camello|oficina)\b|\btermine (la )?jornada\b/, evening: true },
   { kind: 'llegue_casa', re: /\b(llegue|ya llegue|ya estoy|estoy) (a|en) (la )?casa\b/, evening: true },
-  { kind: 'llegue_gym', re: /\b(llegue|ya llegue|ya estoy|estoy) (al|en el) (gym|gimnasio)\b/ },
+  { kind: 'llegue_gym', re: /\b(llegue|ya llegue|ya estoy|estoy|estoy llegando|voy llegando|llegando|entre) (al|en el) (gym|gimnasio)\b/ },
   { kind: 'termine_gym', re: /\b(termine|acabe|sali del) (el )?(gym|gimnasio|entreno|entrenamiento)\b/ },
 ];
 
@@ -69,5 +75,7 @@ export function parseQuickCommand(text: string, now = new Date()): QuickCommand 
   const hits = INTENTS.filter((i) => i.re.test(t));
   if (hits.length !== 1) return null; // ninguno o varios: que decida la IA
   const { at, said } = parseTime(t, now, !!hits[0].evening);
-  return { kind: hits[0].kind, at, timeSaid: said };
+  const muscle = hits[0].kind.includes('gym') ? t.match(MUSCLE)?.[1] : undefined;
+  const note = muscle ? muscle.charAt(0).toUpperCase() + muscle.slice(1) : null;
+  return { kind: hits[0].kind, at, timeSaid: said, note };
 }

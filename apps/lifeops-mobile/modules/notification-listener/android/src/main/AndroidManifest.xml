@@ -1,4 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Saiky crea alarmas en la app Reloj. -->
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+  <!-- Para abrir Spotify, Maps o WhatsApp con intents (visibilidad de paquetes, Android 11+). -->
+  <queries>
+    <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="spotify" /></intent>
+    <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="google.navigation" /></intent>
+    <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="geo" /></intent>
+    <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="whatsapp" /></intent>
+    <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
+  </queries>
   <application>
     <!--
       Servicio que Android conecta cuando el usuario concede "Acceso a notificaciones" a LifeOps.

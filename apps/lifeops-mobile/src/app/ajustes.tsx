@@ -1,3 +1,4 @@
+import * as Speech from 'expo-speech';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
@@ -19,6 +20,21 @@ export default function AjustesScreen() {
   useEffect(() => {
     void getSetting(db, 'saiky_autonomia', '1').then((v) => setAutonomy(v === '1'));
   }, [db]);
+  // Voces en español que trae el motor de voz del teléfono.
+  const [voices, setVoices] = useState<Speech.Voice[]>([]);
+  const [voice, setVoice] = useState('');
+  useEffect(() => {
+    void getSetting(db, 'saiky_voz', '').then(setVoice);
+    void Speech.getAvailableVoicesAsync().then((all) =>
+      setVoices(all.filter((v) => v.language.toLowerCase().startsWith('es')).sort((x, y) => x.language.localeCompare(y.language))),
+    );
+  }, [db]);
+  const pickVoice = async (id: string) => {
+    setVoice(id);
+    await setSetting(db, 'saiky_voz', id);
+    Speech.stop();
+    Speech.speak('Hola, soy Saiky. Así sueno ahora.', id ? { voice: id } : { language: 'es-US' });
+  };
   const setAutonomyValue = async (on: boolean) => {
     setAutonomy(on);
     await setSetting(db, 'saiky_autonomia', on ? '1' : '0');
@@ -146,6 +162,23 @@ export default function AjustesScreen() {
         Seguro = comidas, marcadores, ejercicio, reseñas, retos, eventos y recuerdos: los pone sin preguntarte. Plata, saldos y borrados
         siempre te los confirma.
       </Text>
+
+      <SectionLabel>Voz de Saiky</SectionLabel>
+      <Text style={[T.small, { fontSize: 12 }]}>
+        Voces del teléfono, gratis y sin internet. Toca una para escucharla. Si ves pocas, instala más en Ajustes del teléfono → Texto a voz (Google
+        tiene voces en español más naturales).
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <Chip label="La de siempre" selected={!voice} onPress={() => void pickVoice('')} />
+        {voices.map((v, i) => (
+          <Chip
+            key={v.identifier}
+            label={`${v.language.replace('es-', '')} ${i + 1}${v.quality === Speech.VoiceQuality.Enhanced ? ' ★' : ''}`}
+            selected={voice === v.identifier}
+            onPress={() => void pickVoice(v.identifier)}
+          />
+        ))}
+      </View>
 
       <SectionLabel>Saiky en el panel rápido</SectionLabel>
       <Text style={[T.small, { fontSize: 12 }]}>

@@ -12,6 +12,8 @@ interface NotificationListenerNative {
   hasPermission(): boolean;
   openPermissionSettings(): void;
   drain(): Promise<RawNotificationEvent[]>;
+  setAlarm?(hour: number, minute: number, label: string, days: number[]): string;
+  mediaControl?(action: string): { ok: boolean; error?: string; app?: string; cancion?: string | null; artista?: string | null };
   requestSaikyTile?(): Promise<'agregado' | 'ya_estaba' | 'rechazado' | 'no_soportado' | 'error'>;
   addListener(event: 'onNotification', listener: (e: RawNotificationEvent) => void): EventSubscription;
 }
@@ -27,6 +29,14 @@ export const openPermissionSettings = (): void => native?.openPermissionSettings
 
 /** Pide agregar el botón "Saiky" al panel rápido (Android 13+). */
 export const requestSaikyTile = async () => (native?.requestSaikyTile ? native.requestSaikyTile() : 'no_soportado');
+
+/** Alarma en la app Reloj. days: 1=domingo … 7=sábado; vacío = una vez. */
+export const setAlarm = (hour: number, minute: number, label: string, days: number[] = []) =>
+  native?.setAlarm ? native.setAlarm(hour, minute, label, days) : 'no_soportado';
+
+/** Siguiente, anterior, pausa, reproducir, volumen o qué suena, en la app de música activa. */
+export const mediaControl = (action: string) =>
+  native?.mediaControl ? native.mediaControl(action) : { ok: false, error: 'no_soportado' };
 
 export const drain = async (): Promise<RawNotificationEvent[]> => (native ? native.drain() : []);
 

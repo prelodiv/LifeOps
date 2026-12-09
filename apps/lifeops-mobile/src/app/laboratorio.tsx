@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 
+import { getGaps } from '@/ai/memory';
 import { getLabStats, getTraceDetail, type LabStats } from '@/ai/telemetry';
 import { Chip, Empty, Panel, Screen, SectionLabel, SlashHeader, Stat } from '@/ui/components';
 import { C, T } from '@/ui/theme';
@@ -21,6 +22,15 @@ const SIGNAL_UI: Record<string, { label: string; icon: 'repeat' | 'flame' | 'arr
   repeticion: { label: 'Repetiste la pregunta', icon: 'repeat', color: C.amber },
   frustracion: { label: 'Te frustraste', icon: 'flame', color: C.magenta },
   correccion: { label: 'Corregiste lo que hizo', icon: 'arrow-undo', color: C.violet },
+};
+
+const GAP_REASON: Record<string, string> = {
+  no_existe_aun: 'La app aún no lo tiene',
+  falta_permiso: 'Falta un permiso',
+  falta_configuracion: 'Falta una clave o cuenta',
+  limite_android: 'Límite de Android',
+  limite_de_otra_app: 'Límite de la otra app',
+  otro: 'Otro',
 };
 
 const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)}%` : '—');
@@ -61,6 +71,7 @@ function ToolRow({ t }: { t: LabStats['byTool'][number] }) {
 export default function LaboratorioScreen() {
   const [days, setDays] = useState(7);
   const { data, db } = useLoader((database: SQLiteDatabase) => getLabStats(database, days), [days]);
+  const { data: gaps } = useLoader((database: SQLiteDatabase) => getGaps(database), []);
 
   return (
     <Screen>
@@ -104,6 +115,24 @@ export default function LaboratorioScreen() {
                 <Stat label="Pulgares" value={`${data.thumbsUp} 👍  ${data.thumbsDown} 👎`} />
               </View>
             </View>
+          </Panel>
+
+          <SectionLabel>Lo que te pidió y no pudo</SectionLabel>
+          <Text style={[T.small, { fontSize: 12 }]}>Cada vez que le pides algo que no sabe hacer, lo anota con el porqué. Es la lista de lo que falta construir.</Text>
+          <Panel>
+            {gaps && gaps.length > 0 ? (
+              gaps.map((g) => (
+                <View key={g.id} style={{ paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
+                  <Text style={[T.body, { fontSize: 14 }]}>{g.request}</Text>
+                  <Text style={[T.small, { fontSize: 11, color: C.amber }]}>
+                    {GAP_REASON[g.reason] ?? g.reason} · {g.at.slice(0, 10)}
+                    {g.detail ? ` · ${g.detail}` : ''}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={[T.small, { fontSize: 12 }]}>Nada todavía.</Text>
+            )}
           </Panel>
 
           <SectionLabel>Señales de que Saiky la embarró</SectionLabel>

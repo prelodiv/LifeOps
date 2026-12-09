@@ -10,6 +10,9 @@
 // - Los montos siempre llegan como pesos enteros; las fechas como YYYY-MM-DD; las horas como HH:MM.
 
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { Linking } from 'react-native';
+
+import * as Phone from '../../modules/notification-listener';
 
 import {
   addBodyMetric,
@@ -83,7 +86,7 @@ import {
   type ChallengePeriod,
 } from '@/db/challenges';
 import { ACTIVITY_LABEL, type Debt, type DebtKind } from '@/db/types';
-import { addMemory, deleteMemory } from './memory';
+import { addGap, addMemory, deleteMemory } from './memory';
 import { EXERCISES, exerciseKcalFor, type Intensity } from '@/domain/calories';
 import { findFoods } from '@/domain/foods';
 import { MARKER_KINDS, MEAL_MARKERS, markerLabel } from '@/domain/markers';
@@ -890,6 +893,126 @@ export const TOOLS: ToolDef[] = [
       await deleteMemory(db, int(a, 'recuerdo_id'));
       return { ok: true };
     },
+  },
+  // ─── Teléfono: alarmas, música, Spotify, Maps ───────────────────────────────
+  {
+    name: 'poner_alarma',
+    description: 'Pone una alarma en la app Reloj del teléfono (suena aunque LiveOps esté cerrada). Para avisos dentro de LiveOps usa crear_evento con recordatorio.',
+    parameters: {
+      type: 'object',
+      properties: {
+        hora: { type: 'string', description: 'HH:MM en 24 horas.' },
+        etiqueta: { type: 'string', description: 'Texto de la alarma (ej. "Gym").' },
+        dias: { type: 'string', description: 'Opcional, para que se repita: lun,mar,mie,jue,vie,sab,dom separados por coma.' },
+      },
+      required: ['hora'],
+    },
+    writes: true,
+    summarize: (a) => `Alarma ${a.hora}${a.etiqueta ? ` · ${a.etiqueta}` : ''}${a.dias ? ` · ${a.dias}` : ''}`,
+    run: async (_db, a) => {
+      const hhmm = time(a, 'hora')!;
+      const map: Record<string, number> = { dom: 1, lun: 2, mar: 3, mie: 4, jue: 5, vie: 6, sab: 7 };
+      const days = String(a.dias ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .split(',')
+        .map((d) => map[d.trim().slice(0, 3)])
+        .filter(Boolean);
+      const r = Phone.setAlarm(Number(hhmm.slice(0, 2)), Number(hhmm.slice(3)), str(a, 'etiqueta', false) ?? 'Saiky', days);
+      if (r !== 'ok') throw new ToolArgError(r === 'sin_app_reloj' ? 'El teléfono no aceptó crear la alarma (no encontré la app Reloj).' : 'Esta versión de la app no puede crear alarmas.');
+      return { ok: true, hora: hhmm };
+    },
+  },
+  {
+    name: 'controlar_musica',
+    description: 'Controla la música que está sonando en el teléfono (Spotify, YouTube Music...): siguiente, anterior, pausa, reproducir, volumen o decir qué suena.',
+    parameters: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', description: 'Qué hacer.', enum: ['siguiente', 'anterior', 'pausa', 'reproducir', 'subir_volumen', 'bajar_volumen', 'que_suena'] },
+      },
+      required: ['accion'],
+    },
+    writes: true,
+    summarize: (a) => `Música: ${String(a.accion).replace('_', ' ')}`,
+    run: async (_db, a) => {
+      const r = Phone.mediaControl(str(a, 'accion')!);
+      if (!r.ok) {
+        const why: Record<string, string> = {
+          nada_sonando: 'No hay ninguna app de música abierta. Pídeme que abra Spotify primero.',
+          sin_permiso_notificaciones: 'Para controlar la música necesito el acceso a notificaciones de LiveOps (Ajustes → Acceso a notificaciones).',
+          no_soportado: 'Esta versión de la app no puede controlar la música.',
+        };
+        throw new ToolArgError(why[r.error ?? ''] ?? `No se pudo: ${r.error}`);
+      }
+      return r;
+    },
+  },
+  {
+    name: 'abrir_spotify',
+    description: 'Abre Spotify buscando una canción, artista o playlist. Spotify no deja que otra app le dé play directo: queda abierta la búsqueda y él toca play (o luego controlar_musica → reproducir).',
+    parameters: { type: 'object', properties: { busqueda: { type: 'string', description: 'Qué buscar. Vacío = solo abrir.' } }, required: [] },
+    writes: true,
+    summarize: (a) => (a.busqueda ? `Spotify: buscar "${a.busqueda}"` : 'Abrir Spotify'),
+    run: async (_db, a) => {
+      const q = str(a, 'busqueda', false);
+      const url = q ? `spotify:search:${encodeURIComponent(q)}` : 'spotify:';
+      try {
+        await Linking.openURL(url);
+      } catch {
+        await Linking.openURL(`https://open.spotify.com/search/${encodeURIComponent(q ?? '')}`);
+      }
+      return { ok: true };
+    },
+  },
+  {
+    name: 'navegar_a',
+    description: 'Abre Google Maps: con modo "ruta" arranca la navegación hacia el lugar; con "buscar" muestra el lugar o locales cercanos.',
+    parameters: {
+      type: 'object',
+      properties: {
+        lugar: { type: 'string', description: 'Dirección, nombre del local o "gasolinera cerca".' },
+        modo: { type: 'string', description: 'Qué hacer.', enum: ['ruta', 'buscar'] },
+        transporte: { type: 'string', description: 'Para ruta: moto, carro, caminando o transporte.', enum: ['moto', 'carro', 'caminando', 'transporte'] },
+      },
+      required: ['lugar'],
+    },
+    writes: true,
+    summarize: (a) => `Maps: ${a.modo === 'buscar' ? 'buscar' : 'ruta a'} ${a.lugar}`,
+    run: async (_db, a) => {
+      const q = encodeURIComponent(str(a, 'lugar')!);
+      const modo = str(a, 'modo', false) ?? 'ruta';
+      const t = { moto: 'l', carro: 'd', caminando: 'w', transporte: 'r' }[str(a, 'transporte', false) ?? 'moto'] ?? 'l';
+      const url = modo === 'buscar' ? `geo:0,0?q=${q}` : `google.navigation:q=${q}&mode=${t}`;
+      try {
+        await Linking.openURL(url);
+      } catch {
+        await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`);
+      }
+      return { ok: true };
+    },
+  },
+  {
+    name: 'no_puedo',
+    description:
+      'Úsala SIEMPRE que te pidan algo que no puedes hacer con tus herramientas: deja anotado qué pidió y por qué no se pudo, para construirlo después. Luego explícale el porqué con claridad.',
+    parameters: {
+      type: 'object',
+      properties: {
+        pedido: { type: 'string', description: 'Lo que pidió, corto.' },
+        motivo: {
+          type: 'string',
+          description: 'Por qué no: no_existe_aun (la app no tiene esa función), falta_permiso, falta_configuracion (clave, cuenta), limite_android, limite_de_otra_app, otro.',
+          enum: ['no_existe_aun', 'falta_permiso', 'falta_configuracion', 'limite_android', 'limite_de_otra_app', 'otro'],
+        },
+        detalle: { type: 'string', description: 'Explicación corta del porqué.' },
+      },
+      required: ['pedido', 'motivo'],
+    },
+    writes: false,
+    summarize: (a) => `No puedo: ${a.pedido}`,
+    run: async (db, a) => ({ id: await addGap(db, str(a, 'pedido')!, str(a, 'motivo')!, str(a, 'detalle', false)) }),
   },
   {
     name: 'registrar_ejercicio',

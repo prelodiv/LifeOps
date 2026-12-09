@@ -36,3 +36,22 @@ export async function memoryBlock(db: SQLiteDatabase): Promise<string> {
     .map((m) => `- #${m.id} ${m.fact}`)
     .join('\n')}\n`;
 }
+
+// ─── Lo que Saiky no pudo hacer ──────────────────────────────────────────────
+// Cada pedido imposible queda anotado con el motivo: es el backlog que sale del uso real.
+
+export interface Gap {
+  id: number;
+  at: string;
+  request: string;
+  reason: string;
+  detail: string | null;
+}
+
+export async function addGap(db: SQLiteDatabase, request: string, reason: string, detail: string | null): Promise<number> {
+  const r = await db.runAsync('INSERT INTO saiky_gaps (at, request, reason, detail) VALUES (?, ?, ?, ?)', nowLocalIso(), request.slice(0, 200), reason, detail);
+  return r.lastInsertRowId;
+}
+
+export const getGaps = (db: SQLiteDatabase, limit = 30) =>
+  db.getAllAsync<Gap>('SELECT * FROM saiky_gaps ORDER BY id DESC LIMIT ?', limit);

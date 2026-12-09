@@ -6,7 +6,12 @@ import android.content.Intent
 import android.app.StatusBarManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -76,6 +81,69 @@ class NotificationListenerModule : Module() {
       } catch (e: Exception) {
         promise.resolve("error")
       }
+    }
+
+    /**
+     * Crea una alarma en la app Reloj del teléfono (suena aunque LiveOps esté cerrada).
+     * days: 1=domingo … 7=sábado (constantes de Calendar); vacío = una sola vez.
+     */
+    Function("setAlarm") { hour: Int, minute: Int, label: String, days: List<Int> ->
+      val ctx = context ?: return@Function "sin_contexto"
+      val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+        .putExtra(AlarmClock.EXTRA_HOUR, hour)
+        .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+        .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      if (days.isNotEmpty()) intent.putExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
+      try {
+        ctx.startActivity(intent)
+        "ok"
+      } catch (e: Exception) {
+        "sin_app_reloj"
+      }
+    }
+
+    /**
+     * Controla lo que está sonando (Spotify, YouTube Music...). Usa el acceso a notificaciones
+     * que ya tiene el lector: con ese permiso Android deja ver y manejar las sesiones de música.
+     * action: siguiente | anterior | pausa | reproducir | subir_volumen | bajar_volumen | que_suena
+     */
+    Function("mediaControl") { action: String ->
+      val ctx = context ?: return@Function mapOf("ok" to false, "error" to "sin_contexto")
+      if (action == "subir_volumen" || action == "bajar_volumen") {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        am?.adjustStreamVolume(
+          AudioManager.STREAM_MUSIC,
+          if (action == "subir_volumen") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+          AudioManager.FLAG_SHOW_UI,
+        )
+        return@Function mapOf("ok" to true)
+      }
+      val controller: MediaController? = try {
+        val msm = ctx.getSystemService(MediaSessionManager::class.java)
+        val sessions = msm?.getActiveSessions(ComponentName(ctx, LifeOpsNotificationService::class.java)) ?: emptyList()
+        sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+      } catch (e: SecurityException) {
+        return@Function mapOf("ok" to false, "error" to "sin_permiso_notificaciones")
+      }
+      if (controller == null) return@Function mapOf("ok" to false, "error" to "nada_sonando")
+      val t = controller.transportControls
+      when (action) {
+        "siguiente" -> t.skipToNext()
+        "anterior" -> t.skipToPrevious()
+        "pausa" -> t.pause()
+        "reproducir" -> t.play()
+        "que_suena" -> {}
+        else -> return@Function mapOf("ok" to false, "error" to "accion_desconocida")
+      }
+      val meta = controller.metadata
+      mapOf(
+        "ok" to true,
+        "app" to controller.packageName,
+        "cancion" to meta?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE),
+        "artista" to meta?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
+      )
     }
 
     /** Entrega las notificaciones guardadas mientras la app estaba cerrada, y vacía la cola. */

@@ -108,11 +108,18 @@ export default function AsistenteScreen() {
   const sendRef = useRef<(spoken?: string) => void>(() => undefined);
   // Si le hablaste, te contesta hablando (hasta que vuelvas a escribir).
   const talkBack = useRef(false);
+  // Voz elegida en Ajustes (identificador del motor de voz del teléfono); vacío = la de siempre.
+  const voiceRef = useRef('');
+  useEffect(() => {
+    void getSetting(db, 'saiky_voz', '').then((v) => {
+      voiceRef.current = v;
+    });
+  }, [db]);
   const say = (reply: string) => {
     if (!talkBack.current) return;
     const clean = reply.replace(/[*_#`>]/g, '').replace(/\p{Extended_Pictographic}/gu, '').slice(0, 900);
     Speech.stop();
-    Speech.speak(clean, { language: 'es-US', rate: 1.05 });
+    Speech.speak(clean, { language: voiceRef.current ? undefined : 'es-US', voice: voiceRef.current || undefined, rate: 1.05 });
   };
   const health = tema === 'salud';
   const scroll = useRef<ScrollViewInstance>(null);
@@ -431,7 +438,7 @@ export default function AsistenteScreen() {
         const t0 = clock();
         const pad = (n: number) => String(n).padStart(2, '0');
         const hhmm = `${pad(quick.at.getHours())}:${pad(quick.at.getMinutes())}`;
-        await addMarker(db, `${toDateKey(quick.at)} ${hhmm}:00`, quick.kind);
+        await addMarker(db, `${toDateKey(quick.at)} ${hhmm}:00`, quick.kind, quick.note);
         await recordToolCall(db, traceId.current, {
           step: 0,
           tool: `rapido:${quick.kind}`,
@@ -443,7 +450,7 @@ export default function AsistenteScreen() {
         });
         emitDataChanged();
         const label = markerLabel(quick.kind);
-        push({ role: 'action', text: `⚡ ${label} · ${hhmm}`, ok: true });
+        push({ role: 'action', text: `⚡ ${label} · ${hhmm}${quick.note ? ` · ${quick.note}` : ''}`, ok: true });
         const reply = `Listo: "${label}" a las ${hhmm}. Si la hora no es, dime "en realidad fue a las …".`;
         push({ role: 'assistant', text: reply, traceId: traceId.current });
         say(`Listo: ${label}, a las ${hhmm}.`);
