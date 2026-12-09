@@ -14,6 +14,7 @@ interface NotificationListenerNative {
   drain(): Promise<RawNotificationEvent[]>;
   ensureConnected?(): string;
   externalDir?(): string;
+  copyDbToExternal?(name: string): string;
   updateWidget?(json: string): void;
   wakeStatus?(): WakeStatus;
   downloadWakeModel?(): Promise<string>;
@@ -62,6 +63,9 @@ export const updateWidget = (data: { score: number | null; word: string; line: s
 
 /** Pide anclar el widget en la pantalla de inicio. pedido | no_soportado. */
 export const requestPinWidget = () => (native?.requestPinWidget ? native.requestPinWidget() : 'no_soportado');
+
+/** Copia la base a la carpeta que el PC lee por USB. ok | error. */
+export const copyDbToExternal = (name: string) => (native?.copyDbToExternal ? native.copyDbToExternal(name) : 'no_soportado');
 
 /** Carpeta que el PC puede leer por USB; vacío si no hay. */
 export const externalDir = () => (native?.externalDir ? native.externalDir() : '');

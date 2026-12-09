@@ -6,6 +6,7 @@ import { Alert, Text, View } from 'react-native';
 
 import { addSpend, getMode, getSpentUsd, MODES, type AiMode } from '@/ai/models';
 import { DEFAULT_BUDGET_USD, getApiKey, setApiKey, testConnection } from '@/ai/openai';
+import { backupDb } from '@/db/backup';
 import { getBudgets, getKcalGoal, getMainAccount, getRecurring, getSetting, setAccountBalance, setSetting } from '@/db/repo';
 import type { Account, Recurring } from '@/db/types';
 import { formatCop, formatMoney, parseCopInput, toCop } from '@/domain/money';
@@ -92,6 +93,11 @@ export default function AjustesScreen() {
   const [aiBudget, setAiBudget] = useState(String(DEFAULT_BUDGET_USD));
   const [autoApply, setAutoApply] = useState(false);
   const [kcalGoal, setKcalGoal] = useState('');
+  // Estado de la copia de seguridad (la hace la app al salir; el PC la baja al instalar).
+  const [backupInfo, setBackupInfo] = useState('');
+  useEffect(() => {
+    void getSetting(db, 'backup_last', '').then(setBackupInfo);
+  }, [db]);
   const [kcalSuggested, setKcalSuggested] = useState(0);
 
   useEffect(() => {
@@ -227,6 +233,23 @@ export default function AjustesScreen() {
         {wakeBusy ||
           'Di «Hola Saiky» y se abre escuchando, sin tocar nada. El reconocimiento pasa dentro del celular (Vosk), sin mandar audio a ningún lado. Deja una notificación fija mientras escucha y gasta algo de batería: ideal manejando o con el celular cargando.'}
       </Text>
+
+      <SectionLabel>Copia de seguridad</SectionLabel>
+      <Text style={[T.small, { fontSize: 12 }]}>
+        {backupInfo ? `Última copia: ${backupInfo}` : 'Todavía no hay copia.'} Se hace sola al salir de la app y tu PC la baja en cada instalación.
+      </Text>
+      <Btn
+        label="Hacer copia ahora"
+        variant="ghost"
+        onPress={async () => {
+          try {
+            const r = await backupDb(db);
+            setBackupInfo(r === 'ok' ? new Date().toISOString() : `falló: ${r}`);
+          } catch (e) {
+            setBackupInfo(`falló: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }}
+      />
 
       <SectionLabel>Widget de inicio</SectionLabel>
       <Text style={[T.small, { fontSize: 12 }]}>Tu puntaje del día, lo que falta y un botón para hablarle a Saiky, en la pantalla de inicio.</Text>

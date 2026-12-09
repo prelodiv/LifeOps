@@ -3,7 +3,10 @@ import { router, type Href } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { getMoodOn, MOODS, setMood } from '@/db/journal';
+import { toDateKey } from '@/db/repo';
 import { computeDayScore, scoreWord, type ScorePart } from '@/domain/day-score';
+import { emitDataChanged } from '@/notifications/bus';
 import { HpBar, Panel, Screen, SectionLabel, SlashHeader } from '@/ui/components';
 import { C, T } from '@/ui/theme';
 import { useLoader } from '@/ui/use-loader';
@@ -22,7 +25,15 @@ const scoreColor = (s: number | null) => (s == null ? C.dim : s >= 65 ? C.acid :
 
 /** "Hoy": un número para el día y qué falta para cerrarlo bien. */
 export default function HoyScreen() {
-  const { data } = useLoader((db) => computeDayScore(db));
+  const { data, db, reload } = useLoader(async (database) => ({
+    ...(await computeDayScore(database)),
+    mood: await getMoodOn(database, toDateKey(new Date())),
+  }));
+  const pickMood = async (key: (typeof MOODS)[number]['key']) => {
+    await setMood(db, toDateKey(new Date()), key);
+    await reload();
+    emitDataChanged();
+  };
   const score = data?.score ?? null;
   const todos = data?.parts.filter((p) => p.todo) ?? [];
 
@@ -42,6 +53,25 @@ export default function HoyScreen() {
           <HpBar ratio={(score ?? 0) / 100} color={scoreColor(score)} />
         </View>
       </Panel>
+
+      <SectionLabel>¿Cómo te sientes hoy?</SectionLabel>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        {MOODS.map((m) => (
+          <Pressable key={m.key} onPress={() => void pickMood(m.key)} hitSlop={6}>
+            <View
+              style={{
+                alignItems: 'center',
+                padding: 6,
+                borderWidth: 1.5,
+                borderColor: data?.mood === m.key ? C.acid : 'transparent',
+                opacity: data?.mood && data.mood !== m.key ? 0.45 : 1,
+              }}>
+              <Text style={{ fontSize: 28 }}>{m.emoji}</Text>
+              <Text style={[T.small, { fontSize: 10 }]}>{m.label}</Text>
+            </View>
+          </Pressable>
+        ))}
+      </View>
 
       <SectionLabel>Cómo va</SectionLabel>
       {data?.parts.map((p) => (

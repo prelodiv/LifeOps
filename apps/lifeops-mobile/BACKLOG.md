@@ -94,6 +94,18 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [ ] Proyección de cuándo termina cada deuda con la tasa real
 - [ ] Afinar las reglas del lector con notificaciones reales de Bancolombia, Rappi y Falabella
 
+## Pedido 8 dic 2026 (tarde noche) — hecho
+
+- [x] Saiky busca en todo lo tuyo (reseñas, metas, diario, memoria, agenda, plata, comidas, actividades) con buscar_en_mis_cosas
+- [x] Ánimo con caritas en Hoy (o diciéndoselo a Saiky) + gráfica ánimo/sueño en Salud → Sueño
+- [x] Coach de dieta: botón "¿Qué como ahora?" en Salud y herramienta estado_dieta_hoy
+
+## Ideas para explorar luego
+
+- [ ] **Saiky propone**: no solo eventos sino ideas y planes según cómo vas (ej. "llevas 3 días sin gym, ¿mañana a las 5?", "te sobran 200 mil este mes, ¿abono a Rappi?")
+- [ ] **Aprende algo en 5 minutos**: un tema random al día (o el que pidas) explicado corto, quizás leído en voz alta
+- [ ] **Buscador**: preguntarle a Saiky cosas que se te ocurren y que busque en internet (la API de OpenAI trae búsqueda web; ojo con el costo)
+
 ## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
 
 - [x] (3 dic) **Saiky 1.0**: nombre Saiky; fase 1 de observabilidad (trazas, Laboratorio en el menú, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8)

@@ -99,13 +99,14 @@ const VOICE_PRESET = {
 
 export default function AsistenteScreen() {
   const db = useSQLiteContext();
-  const { tema, voz, t: vozToken, pregunta, semana, diario } = useLocalSearchParams<{
+  const { tema, voz, t: vozToken, pregunta, semana, diario, enviar } = useLocalSearchParams<{
     tema?: string;
     voz?: string;
     t?: string;
     pregunta?: string;
     semana?: string;
     diario?: string;
+    enviar?: string;
   }>();
   // Resumen del día: el relato es largo, se aguantan pausas más largas y hasta 3 minutos.
   const journalMode = useRef(false);
@@ -273,6 +274,16 @@ export default function AsistenteScreen() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diario]);
+
+  // Botones que ya traen la pregunta (ej. coach de dieta): se envía sola.
+  useEffect(() => {
+    if (enviar !== '1' || !pregunta) return;
+    const id = setTimeout(() => {
+      setText('');
+      sendRef.current(pregunta);
+    }, 400);
+    return () => clearTimeout(id);
+  }, [enviar, pregunta]);
 
   // Desde la notificación del domingo: pide el análisis de la semana y lo lee en voz alta.
   useEffect(() => {

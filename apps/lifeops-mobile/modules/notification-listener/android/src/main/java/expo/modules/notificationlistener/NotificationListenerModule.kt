@@ -106,6 +106,20 @@ class NotificationListenerModule : Module() {
     }
 
     /** Carpeta de la app que el PC puede leer por USB (/sdcard/Android/data/<paquete>/files). */
+    /** Copia la base (ya con el WAL volcado) a la carpeta que el PC lee por USB. Devuelve "ok" o el error. */
+    Function("copyDbToExternal") { name: String ->
+      val ctx = context ?: return@Function "sin_contexto"
+      try {
+        val src = java.io.File(java.io.File(ctx.filesDir, "SQLite"), name)
+        if (!src.exists()) return@Function "no_existe: ${src.absolutePath}"
+        val dir = ctx.getExternalFilesDir(null) ?: return@Function "sin_carpeta_externa"
+        src.copyTo(java.io.File(dir, "lifeops-backup.db"), overwrite = true)
+        "ok"
+      } catch (e: Exception) {
+        "error: ${e.message}"
+      }
+    }
+
     Function("externalDir") {
       context?.getExternalFilesDir(null)?.absolutePath ?: ""
     }

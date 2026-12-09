@@ -63,3 +63,37 @@ export const getJournal = (db: SQLiteDatabase, days = 14) =>
     "SELECT date, text, mood FROM day_journal WHERE date >= date('now','localtime', ?) ORDER BY date DESC",
     `-${days} days`,
   );
+
+/** Ánimo del día con caritas. */
+export const MOODS = [
+  { key: 'feliz', emoji: '😄', label: 'Feliz', score: 5 },
+  { key: 'bien', emoji: '🙂', label: 'Bien', score: 4 },
+  { key: 'normal', emoji: '😐', label: 'Normal', score: 3 },
+  { key: 'cansado', emoji: '😴', label: 'Cansado', score: 2 },
+  { key: 'estresado', emoji: '😣', label: 'Estresado', score: 2 },
+  { key: 'triste', emoji: '😢', label: 'Triste', score: 1 },
+] as const;
+export type MoodKey = (typeof MOODS)[number]['key'];
+export const moodInfo = (k: string | null | undefined) => MOODS.find((m) => m.key === k);
+
+export async function setMood(db: SQLiteDatabase, date: string, mood: MoodKey) {
+  await db.runAsync(
+    `INSERT INTO day_journal (date, text, mood) VALUES (?, '', ?)
+     ON CONFLICT(date) DO UPDATE SET mood = excluded.mood`,
+    date,
+    mood,
+  );
+}
+
+export const getMoodOn = async (db: SQLiteDatabase, date: string) =>
+  (await db.getFirstAsync<{ mood: string | null }>('SELECT mood FROM day_journal WHERE date = ?', date))?.mood ?? null;
+
+/** Ánimo y horas de sueño por día (últimos N días), para la gráfica de Sueño. */
+export const getMoodAndSleep = (db: SQLiteDatabase, days = 14) =>
+  db.getAllAsync<{ date: string; mood: string | null; in_bed_min: number | null }>(
+    `WITH d AS (SELECT date FROM day_journal WHERE mood IS NOT NULL UNION SELECT date FROM sleep_logs)
+     SELECT d.date, j.mood, s.in_bed_min FROM d
+     LEFT JOIN day_journal j ON j.date = d.date LEFT JOIN sleep_logs s ON s.date = d.date
+     WHERE d.date >= date('now','localtime', ?) ORDER BY d.date`,
+    `-${days} days`,
+  );

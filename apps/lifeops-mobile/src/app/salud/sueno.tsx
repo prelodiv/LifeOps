@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Alert, Pressable, Text, View } from 'react-native';
 
+import { getMoodAndSleep, moodInfo } from '@/db/journal';
 import { deleteSleep, getSleepLogs, hm, summarizeSleep, type SleepLog } from '@/db/sleep';
 import { emitDataChanged } from '@/notifications/bus';
 import { Empty, Panel, Screen, SectionLabel, SlashHeader, Stat } from '@/ui/components';
@@ -10,12 +11,22 @@ import { C, T } from '@/ui/theme';
 import { useLoader } from '@/ui/use-loader';
 
 const GOAL_MIN = 7 * 60;
+
+/** "Los días que dormiste 7 h o más, tu ánimo promedio fue 4,2 de 5; con menos de 6 h, 2,5." */
+function moodVsSleep(rows: { mood: string | null; in_bed_min: number | null }[]) {
+  const pairs = rows.flatMap((r) => (r.mood && r.in_bed_min != null && moodInfo(r.mood) ? [{ s: moodInfo(r.mood)!.score, min: r.in_bed_min }] : []));
+  const avg = (xs: number[]) => (xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1).replace('.', ',') : null);
+  const good = avg(pairs.filter((p) => p.min >= 420).map((p) => p.s));
+  const bad = avg(pairs.filter((p) => p.min < 360).map((p) => p.s));
+  if (good && bad) return `Ánimo promedio (de 5): ${good} cuando duermes 7 h o más; ${bad} con menos de 6 h.`;
+  return 'Marca tu ánimo en Hoy cada día y aquí verás si el sueño te cambia el día.';
+}
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 
 async function load(db: SQLiteDatabase) {
   const logs = await getSleepLogs(db, 30);
-  return { logs, week: summarizeSleep(logs.slice(0, 7)), month: summarizeSleep(logs) };
+  return { logs, week: summarizeSleep(logs.slice(0, 7)), month: summarizeSleep(logs), moods: await getMoodAndSleep(db, 14) };
 }
 
 /** Barra de una noche: profundo, liviano y REM apilados; la altura es el tiempo en cama. */
@@ -94,6 +105,24 @@ export default function SuenoScreen() {
               <Text style={T.small}>meta 7 h</Text>
             </View>
           </Panel>
+
+          {data && data.moods.some((m) => m.mood) ? (
+            <>
+              <SectionLabel>Ánimo y sueño</SectionLabel>
+              <Panel>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
+                  {data.moods.map((m) => (
+                    <View key={m.date} style={{ alignItems: 'center', gap: 3, width: 22 }}>
+                      <Text style={{ fontSize: 16 }}>{moodInfo(m.mood)?.emoji ?? '·'}</Text>
+                      <View style={{ width: 12, height: (70 * (m.in_bed_min ?? 0)) / 600, backgroundColor: (m.in_bed_min ?? 0) < 360 ? C.magenta : C.violet }} />
+                      <Text style={[T.small, { fontSize: 9 }]}>{m.date.slice(8, 10)}</Text>
+                    </View>
+                  ))}
+                </View>
+                <Text style={[T.small, { fontSize: 11, marginTop: 8 }]}>{moodVsSleep(data.moods)}</Text>
+              </Panel>
+            </>
+          ) : null}
 
           <SectionLabel>Promedios</SectionLabel>
           <Panel>

@@ -91,7 +91,10 @@ import { getSleepLogs, hm, summarizeSleep, upsertSleep } from '@/db/sleep';
 
 import { weekNumbers } from '@/domain/week-review';
 
-import { getDayRecord, saveJournal } from '@/db/journal';
+import { getDayRecord, moodInfo, saveJournal, setMood, type MoodKey } from '@/db/journal';
+
+import { getExerciseKcalForDate, getKcalGoal, getMealsForDate } from '@/db/repo';
+import { searchEverything } from '@/db/search';
 
 import { findPhone } from './contacts';
 import { addGap, addMemory, deleteMemory } from './memory';
@@ -1194,6 +1197,65 @@ export const TOOLS: ToolDef[] = [
     summarize: (a) => `Diario: "${String(a.texto).slice(0, 60)}…"`,
     run: async (db, a) => {
       await saveJournal(db, str(a, 'fecha', false) ?? toDateKey(new Date()), str(a, 'texto')!, str(a, 'animo', false));
+      return { ok: true };
+    },
+  },
+  {
+    name: 'buscar_en_mis_cosas',
+    description:
+      'Busca en TODO lo suyo: reseñas de la colección, metas y pasos, diario, lo que pidió recordar, agenda, retos, plata, comidas y actividades. Úsala cuando pregunte por algo que pasó o que dijo ("¿qué opiné de…?", "¿cuándo compré…?", "¿qué conté del lunes?"). Pasa 1–4 palabras clave, no la frase entera.',
+    parameters: { type: 'object', properties: { palabras: { type: 'string', description: 'Palabras clave, ej. "fool night", "moto", "Geraldine".' } }, required: ['palabras'] },
+    writes: false,
+    summarize: (a) => `Buscar: ${a.palabras}`,
+    run: async (db, a) => {
+      const hits = await searchEverything(db, str(a, 'palabras')!);
+      return hits.length ? { resultados: hits } : { resultados: [], nota: 'No encontré nada con esas palabras; prueba con otras.' };
+    },
+  },
+  {
+    name: 'estado_dieta_hoy',
+    description:
+      'Para el coach de dieta: lo que comió hoy (con hora y calorías), meta de calorías, lo que quemó en ejercicio, lo que le queda, peso actual y meta de peso. Úsala antes de sugerirle qué comer.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    writes: false,
+    summarize: () => 'Estado de la dieta hoy',
+    run: async (db) => {
+      const today = toDateKey(new Date());
+      const [meals, kcal, burned, weight] = await Promise.all([
+        getMealsForDate(db, today),
+        getKcalGoal(db),
+        getExerciseKcalForDate(db, today),
+        db.getFirstAsync<{ weight_kg: number | null }>('SELECT weight_kg FROM body_metrics WHERE weight_kg IS NOT NULL ORDER BY measured_at DESC LIMIT 1'),
+      ]);
+      const eaten = meals.reduce((s, m) => s + (m.calories ?? 0), 0);
+      return {
+        hora: new Date().toTimeString().slice(0, 5),
+        comidas: meals.map((m) => ({ hora: m.eaten_at.slice(11, 16), tipo: m.meal_type, que: m.description, kcal: m.calories })),
+        meta_kcal: kcal.goal,
+        comido_kcal: eaten,
+        quemado_ejercicio_kcal: burned,
+        le_quedan_kcal: kcal.goal + burned - eaten,
+        peso_actual: weight?.weight_kg ?? null,
+      };
+    },
+  },
+  {
+    name: 'registrar_animo',
+    description: 'Guarda cómo se siente hoy (o el día que diga): "me siento cansado", "hoy estoy feliz".',
+    parameters: {
+      type: 'object',
+      properties: {
+        animo: { type: 'string', enum: ['feliz', 'bien', 'normal', 'cansado', 'estresado', 'triste'], description: 'Cómo se siente.' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' },
+      },
+      required: ['animo'],
+    },
+    writes: true,
+    summarize: (a) => `Ánimo: ${a.animo}`,
+    run: async (db, a) => {
+      const m = str(a, 'animo')!;
+      if (!moodInfo(m)) throw new ToolArgError(`Ánimo no válido: ${m}`);
+      await setMood(db, str(a, 'fecha', false) ?? toDateKey(new Date()), m as MoodKey);
       return { ok: true };
     },
   },

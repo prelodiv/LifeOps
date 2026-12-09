@@ -64,6 +64,9 @@ export const TOOL_TAGS: Record<string, ToolTag[]> = {
   llamar: ['telefono'],
   datos_semana: ['base'],
   registro_del_dia: ['base'],
+  buscar_en_mis_cosas: ['base'],
+  registrar_animo: ['base'],
+  estado_dieta_hoy: ['salud'],
   guardar_diario: ['base'],
   olvidar: ['base'],
 };
@@ -105,6 +108,7 @@ export const AUTO_APPLY = new Set([
   'navegar_a',
   'registrar_sueno',
   'guardar_diario',
+  'registrar_animo',
 ]);
 
 /** Etiquetas para un mensaje. null = no se reconoció nada: se mandan todas las herramientas. */

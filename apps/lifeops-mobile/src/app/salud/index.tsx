@@ -144,6 +144,17 @@ export default function DietaScreen() {
         </Panel>
       ))}
 
+      <Pressable onPress={() => router.push({ pathname: '/asistente', params: { tema: 'salud', pregunta: 'Coach: ¿qué me conviene comer ahora?', enviar: '1' } })}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: C.acid, padding: 14, backgroundColor: C.panel }}>
+          <Ionicons name="nutrition" size={22} color={C.acid} />
+          <View style={{ flex: 1 }}>
+            <Text style={T.h2}>¿Qué como ahora?</Text>
+            <Text style={T.small}>Coach: mira lo que llevas hoy y te da 2–3 opciones que te cuadran.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={C.dim} />
+        </View>
+      </Pressable>
+
       <Pressable onPress={() => router.push({ pathname: '/asistente', params: { tema: 'salud' } })}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: C.hot, padding: 14, backgroundColor: C.panel, boxShadow: '0 0 18px rgba(130,71,255,0.45)' }}>
           <Ionicons name="sparkles" size={22} color={C.acid} />
