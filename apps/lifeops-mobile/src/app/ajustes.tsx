@@ -15,6 +15,14 @@ import { requestSaikyTile } from '../../modules/notification-listener';
 export default function AjustesScreen() {
   const db = useSQLiteContext();
   const [account, setAccount] = useState<Account | null>(null);
+  const [autonomy, setAutonomy] = useState(true);
+  useEffect(() => {
+    void getSetting(db, 'saiky_autonomia', '1').then((v) => setAutonomy(v === '1'));
+  }, [db]);
+  const setAutonomyValue = async (on: boolean) => {
+    setAutonomy(on);
+    await setSetting(db, 'saiky_autonomia', on ? '1' : '0');
+  };
   const [balance, setBalance] = useState('');
   const [trm, setTrm] = useState('');
   const [trmUpdated, setTrmUpdated] = useState('');
@@ -127,6 +135,16 @@ export default function AjustesScreen() {
       </View>
       <Text style={[T.small, { fontSize: 12 }]}>
         Automático: compras de Rappi/Falabella y movimientos de Bancolombia se registran solos. Lo dudoso igual va a Confirmar.
+      </Text>
+
+      <SectionLabel>Autonomía de Saiky</SectionLabel>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Chip label="Aplica solo lo seguro" selected={autonomy} onPress={() => void setAutonomyValue(true)} />
+        <Chip label="Confirmar todo" selected={!autonomy} onPress={() => void setAutonomyValue(false)} />
+      </View>
+      <Text style={[T.small, { fontSize: 12 }]}>
+        Seguro = comidas, marcadores, ejercicio, reseñas, retos, eventos y recuerdos: los pone sin preguntarte. Plata, saldos y borrados
+        siempre te los confirma.
       </Text>
 
       <SectionLabel>Saiky en el panel rápido</SectionLabel>

@@ -365,6 +365,14 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_challenge_checks ON challenge_checks(challenge_id, at);
   `,
+  // v11: memoria de Saiky (lo que Deivid le pide recordar). Ver src/ai/memory.ts.
+  `
+  CREATE TABLE saiky_memory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fact TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  `,
 ];
 
 export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {

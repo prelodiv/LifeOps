@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import * as Speech from 'expo-speech';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
@@ -8,6 +9,8 @@ import { Alert, Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { buildInstructions } from '@/ai/instructions';
+import { memoryBlock } from '@/ai/memory';
+import { AUTO_APPLY, routeTags, TOOL_TAGS, toolsForTags, type ToolTag } from '@/ai/router';
 import { countAction, saveReview } from '@/ai/feedback-cadence';
 import { detectCorrection, detectImplicitFeedback } from '@/ai/implicit-feedback';
 import { parseQuickCommand } from '@/ai/quick-commands';
@@ -24,7 +27,7 @@ import {
   type ModelTurn,
 } from '@/ai/openai';
 import { clock, endTrace, rateTrace, recordModelCall, recordToolCall, setTraceText, startTrace, timed } from '@/ai/telemetry';
-import { executeTool, TOOL_BY_NAME } from '@/ai/tools';
+import { executeTool, TOOL_BY_NAME, TOOLS } from '@/ai/tools';
 import { addMarker, getSetting, setSetting, toDateKey } from '@/db/repo';
 import { markerLabel } from '@/domain/markers';
 import { emitDataChanged } from '@/notifications/bus';
@@ -103,6 +106,14 @@ export default function AsistenteScreen() {
   const lastLoudAt = useRef(0);
   // send() se declara más abajo; el modo voz lo llama a través de esta referencia.
   const sendRef = useRef<(spoken?: string) => void>(() => undefined);
+  // Si le hablaste, te contesta hablando (hasta que vuelvas a escribir).
+  const talkBack = useRef(false);
+  const say = (reply: string) => {
+    if (!talkBack.current) return;
+    const clean = reply.replace(/[*_#`>]/g, '').replace(/\p{Extended_Pictographic}/gu, '').slice(0, 900);
+    Speech.stop();
+    Speech.speak(clean, { language: 'es-US', rate: 1.05 });
+  };
   const health = tema === 'salud';
   const scroll = useRef<ScrollViewInstance>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -202,6 +213,7 @@ export default function AsistenteScreen() {
       const perm = await AudioModule.requestRecordingPermissionsAsync();
       if (!perm.granted) return Alert.alert('Sin micrófono', 'Dale permiso de micrófono a LiveOps en Ajustes de Android.');
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+      Speech.stop();
       await recorder.prepareToRecordAsync();
       recorder.record();
       heardVoice.current = false;
@@ -257,11 +269,35 @@ export default function AsistenteScreen() {
   };
 
   /** Llama al modelo midiendo latencia, tokens y errores dentro de la traza actual. */
+  // Orquestador (src/ai/router.ts): grupos de herramientas de esta conversación. null = todas.
+  const convTags = useRef<Set<ToolTag> | null | undefined>(undefined);
+  const activeTools = (): string[] | null => {
+    if (convTags.current == null) return null;
+    const allowed = new Set(toolsForTags(convTags.current) ?? []);
+    // Herramientas sin etiqueta (nuevas) van siempre: mejor de más que dejar a Saiky sin manos.
+    return TOOLS.filter((t) => !TOOL_TAGS[t.name] || allowed.has(t.name)).map((t) => t.name);
+  };
+  const routeMessage = async (t: string, hasPhoto: boolean) => {
+    const tags = routeTags(t, hasPhoto);
+    if (tags == null || convTags.current === null) convTags.current = null;
+    else convTags.current = new Set([...(convTags.current ?? []), ...tags]);
+    await recordToolCall(db, traceId.current, {
+      step: 0,
+      tool: 'router',
+      args: { tags: convTags.current ? [...convTags.current] : ['todas'], herramientas: activeTools()?.length ?? TOOLS.length },
+      writes: false,
+      decision: 'auto',
+      ok: true,
+      latencyMs: 0,
+    });
+  };
+
   const tracedCall = async (step: number, input: Parameters<typeof callModel>[0]['input']): Promise<ModelTurn> => {
     const m = await model();
     const t0 = clock();
     try {
-      const turn = await callModel({ model: m, instructions: buildInstructions(new Date(), health), input, previousResponseId: previousId.current });
+      const instructions = buildInstructions(new Date(), health) + (await memoryBlock(db));
+      const turn = await callModel({ model: m, instructions, input, previousResponseId: previousId.current, tools: activeTools() });
       await recordModelCall(db, traceId.current, { step, model: m, usage: turn.usage, latencyMs: clock() - t0, ok: true });
       return turn;
     } catch (e) {
@@ -278,6 +314,7 @@ export default function AsistenteScreen() {
     previousId.current = turn.responseId;
     if (turn.text) {
       push({ role: 'assistant', text: turn.text, traceId: traceId.current });
+      say(turn.text);
       await setTraceText(db, traceId.current, turn.text);
     }
     if (turn.calls.length === 0 || step >= MAX_STEPS) {
@@ -296,14 +333,17 @@ export default function AsistenteScreen() {
       return { call, args, writes: tool?.writes ?? true, summary: tool ? tool.summarize(args) : call.name };
     });
 
-    if (calls.some((c) => c.writes)) {
+    // Autonomía: lo seguro se aplica solo; plata, saldos y borrados se confirman.
+    const autonomous = (await getSetting(db, 'saiky_autonomia', '1')) === '1';
+    if (calls.some((c) => c.writes && !(autonomous && AUTO_APPLY.has(c.call.name)))) {
       setPending({ responseId: turn.responseId, step, calls });
       return;
     }
-    await runCalls(calls, true, step);
+    await runCalls(calls, true, step, true);
   };
 
-  const runCalls = async (calls: Pending['calls'], accepted: boolean, step: number) => {
+  /** applied = true cuando Saiky las ejecutó solo (lecturas o escrituras seguras), sin que tocaras Confirmar. */
+  const runCalls = async (calls: Pending['calls'], accepted: boolean, step: number, applied = false) => {
     const outputs = [];
     let wrote = false;
     for (const c of calls) {
@@ -320,7 +360,7 @@ export default function AsistenteScreen() {
           tool: c.call.name,
           args: c.args,
           writes: c.writes,
-          decision: c.writes ? 'aceptada' : 'auto',
+          decision: c.writes && !applied ? 'aceptada' : 'auto',
           ok: r.ok,
           error: r.ok ? null : r.error,
           latencyMs: ms,
@@ -377,6 +417,7 @@ export default function AsistenteScreen() {
     if ((!typed && !pic) || busy || pending) return;
     const t = typed || 'Mira esta imagen.';
     if (spoken == null) setText('');
+    talkBack.current = spoken != null;
     setPhoto(null);
     push({ role: 'user', text: typed, photo: pic?.uri });
     currentTask.current = pic ? 'vision' : taskForMessage(t);
@@ -405,6 +446,7 @@ export default function AsistenteScreen() {
         push({ role: 'action', text: `⚡ ${label} · ${hhmm}`, ok: true });
         const reply = `Listo: "${label}" a las ${hhmm}. Si la hora no es, dime "en realidad fue a las …".`;
         push({ role: 'assistant', text: reply, traceId: traceId.current });
+        say(`Listo: ${label}, a las ${hhmm}.`);
         await endTrace(db, traceId.current, 'ok', { finalText: reply });
         const kind = await countAction(db);
         if (kind) setAsk({ kind, traceId: traceId.current });
@@ -412,6 +454,7 @@ export default function AsistenteScreen() {
       }
 
       await checkBudget();
+      await routeMessage(t, !!pic);
       const turn = await tracedCall(0, [
         {
           role: 'user',
@@ -442,6 +485,8 @@ export default function AsistenteScreen() {
     if (pending) void endTrace(db, traceId.current, 'abandonada');
     traceId.current = null;
     previousId.current = null;
+    convTags.current = undefined;
+    Speech.stop();
     setMessages([]);
     setPending(null);
   };

@@ -43,6 +43,20 @@ import {
   getBudgets,
   getEventsForDate,
   getMainAccount,
+  createDebt,
+  toggleEvent,
+  updateEvent,
+  addRoutineBlock,
+  getPendingNotifications,
+  ignoreNotification,
+  setSetting,
+  deleteLibraryItem,
+  deleteGoal,
+  deleteGoalStep,
+  deleteGoalContribution,
+  deleteEvent,
+  deleteDebt,
+  deleteBodyMetric,
   setAccountBalance,
   updateDebt,
   getMonthSpending,
@@ -59,13 +73,17 @@ import {
 } from '@/db/repo';
 import {
   checkChallenge,
+  deleteChallenge,
   getChallengeViews,
+  setChallengeActive,
+  undoLastCheck,
   saveChallenge,
   type ChallengeCategory,
   type ChallengeKind,
   type ChallengePeriod,
 } from '@/db/challenges';
-import { ACTIVITY_LABEL, type Debt } from '@/db/types';
+import { ACTIVITY_LABEL, type Debt, type DebtKind } from '@/db/types';
+import { addMemory, deleteMemory } from './memory';
 import { EXERCISES, exerciseKcalFor, type Intensity } from '@/domain/calories';
 import { findFoods } from '@/domain/foods';
 import { MARKER_KINDS, MEAL_MARKERS, markerLabel } from '@/domain/markers';
@@ -273,8 +291,12 @@ export const TOOLS: ToolDef[] = [
     parameters: {
       type: 'object',
       properties: {
-        tipo: { type: 'string', description: 'Qué se borra.', enum: ['movimiento', 'marcador', 'actividad', 'comida'] },
-        id: { type: 'integer', description: 'Id del registro (de listar_registros_recientes).' },
+        tipo: {
+          type: 'string',
+          description: 'Qué se borra.',
+          enum: ['movimiento', 'marcador', 'actividad', 'comida', 'obra', 'meta', 'paso_meta', 'abono_meta', 'reto', 'evento', 'deuda', 'medida'],
+        },
+        id: { type: 'integer', description: 'Id del registro (de listar_registros_recientes, consultar_coleccion, consultar_metas, consultar_retos, consultar_agenda o listar_deudas).' },
         motivo: { type: 'string', description: 'Por qué se borra, corto.' },
       },
       required: ['tipo', 'id'],
@@ -292,6 +314,23 @@ export const TOOLS: ToolDef[] = [
           return deleteActivityLog(db, id);
         case 'comida':
           return deleteMeal(db, id);
+        case 'obra':
+          return deleteLibraryItem(db, id);
+        case 'meta':
+          return deleteGoal(db, id);
+        case 'paso_meta':
+          return deleteGoalStep(db, id);
+        case 'abono_meta':
+          return deleteGoalContribution(db, id);
+        case 'reto':
+          return deleteChallenge(db, id);
+        case 'evento':
+          await deleteEvent(db, id);
+          return syncReminders(db);
+        case 'deuda':
+          return deleteDebt(db, id);
+        case 'medida':
+          return deleteBodyMetric(db, id);
         default:
           throw new ToolArgError('Tipo no válido.');
       }
@@ -645,6 +684,213 @@ export const TOOLS: ToolDef[] = [
       }),
     }),
   },
+  // ─── Lo que faltaba para que Saiky haga todo lo de la app ──────────────────
+  {
+    name: 'crear_deuda',
+    description: 'Crea una deuda nueva en Cartera (tarjeta, crédito, préstamo personal, compra a cuotas).',
+    parameters: {
+      type: 'object',
+      properties: {
+        nombre: { type: 'string', description: 'Nombre corto (ej. "Celular Claro").' },
+        acreedor: { type: 'string', description: 'A quién se le debe (banco, tienda, persona).' },
+        tipo: { type: 'string', description: 'Tipo.', enum: ['installments', 'credit_card', 'revolving', 'personal', 'loan'] },
+        saldo: { type: 'integer', description: 'Lo que debe hoy, en pesos.' },
+        monto_original: { type: 'integer', description: 'Monto inicial (si no lo sabe, igual al saldo).' },
+        cuota: { type: 'integer', description: 'Cuota mensual en pesos, si tiene.' },
+        dia_pago: { type: 'integer', description: 'Día del mes en que se paga (1–31).' },
+        quien_paga: { type: 'string', description: 'me, stepfather, father u otro nombre. Por defecto me.' },
+        notas: { type: 'string', description: 'Notas (interés, condiciones).' },
+      },
+      required: ['nombre', 'acreedor', 'tipo', 'saldo'],
+    },
+    writes: true,
+    summarize: (a) => `Deuda nueva: ${a.nombre} con ${a.acreedor} · ${cop(Number(a.saldo))}`,
+    run: async (db, a) => {
+      const saldo = int(a, 'saldo');
+      const dia = num(a, 'dia_pago');
+      if (dia != null && (dia < 1 || dia > 31)) throw new ToolArgError('"dia_pago" va de 1 a 31.');
+      return {
+        id: await createDebt(db, {
+          name: str(a, 'nombre')!,
+          creditor: str(a, 'acreedor')!,
+          kind: str(a, 'tipo') as DebtKind,
+          originalAmount: a.monto_original != null ? int(a, 'monto_original') : saldo,
+          balance: saldo,
+          installment: a.cuota != null ? int(a, 'cuota') : null,
+          dueDay: dia,
+          interestNote: null,
+          payer: str(a, 'quien_paga', false) ?? 'me',
+          notes: str(a, 'notas', false),
+        }),
+      };
+    },
+  },
+  {
+    name: 'gestionar_evento',
+    description: 'Marca un evento de la agenda como hecho (o lo desmarca), lo mueve de fecha/hora o lo renombra. Usa consultar_agenda para el id.',
+    parameters: {
+      type: 'object',
+      properties: {
+        evento_id: { type: 'integer', description: 'Id del evento.' },
+        accion: { type: 'string', description: 'Qué hacer.', enum: ['hecho', 'mover', 'renombrar'] },
+        fecha: { type: 'string', description: 'Nueva fecha YYYY-MM-DD (mover).' },
+        hora: { type: 'string', description: 'Nueva hora HH:MM (mover).' },
+        titulo: { type: 'string', description: 'Nuevo título (renombrar).' },
+      },
+      required: ['evento_id', 'accion'],
+    },
+    writes: true,
+    summarize: (a) =>
+      a.accion === 'hecho'
+        ? `Evento #${a.evento_id} hecho / no hecho`
+        : a.accion === 'mover'
+          ? `Mover evento #${a.evento_id} a ${a.fecha ?? ''} ${a.hora ?? ''}`
+          : `Renombrar evento #${a.evento_id}: ${a.titulo}`,
+    run: async (db, a) => {
+      const id = int(a, 'evento_id');
+      if (str(a, 'accion') === 'hecho') {
+        await toggleEvent(db, id);
+      } else {
+        const e = await db.getFirstAsync<{ title: string; date: string; time: string | null; end_time: string | null; activity: string | null; remind: number; notes: string | null }>(
+          'SELECT * FROM events WHERE id = ?',
+          id,
+        );
+        if (!e) throw new ToolArgError(`No existe el evento #${id}.`);
+        await updateEvent(db, id, {
+          title: str(a, 'titulo', false) ?? e.title,
+          date: a.fecha ? date(a, 'fecha') : e.date,
+          time: time(a, 'hora') ?? e.time,
+          endTime: e.end_time,
+          activity: e.activity,
+          remind: !!e.remind,
+          notes: e.notes,
+        });
+      }
+      await syncReminders(db);
+      return { ok: true };
+    },
+  },
+  {
+    name: 'agregar_bloque_rutina',
+    description: 'Agrega un bloque fijo a la rutina semanal (ej. "gym lunes a viernes 5:00–6:30").',
+    parameters: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'Qué es.' },
+        dias: { type: 'string', description: 'Días de la semana como números separados por coma: 0=domingo, 1=lunes … 6=sábado.' },
+        inicio: { type: 'string', description: 'HH:MM' },
+        fin: { type: 'string', description: 'HH:MM (opcional).' },
+        categoria: { type: 'string', description: 'Categoría.', enum: ACTIVITY_CATEGORIES },
+      },
+      required: ['titulo', 'dias', 'inicio'],
+    },
+    writes: true,
+    summarize: (a) => `Rutina: ${a.titulo} · días ${a.dias} · ${a.inicio}${a.fin ? `–${a.fin}` : ''}`,
+    run: async (db, a) => {
+      const days = String(a.dias ?? '')
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+      if (!days.length) throw new ToolArgError('"dias" debe tener números de 0 (domingo) a 6 (sábado).');
+      await addRoutineBlock(db, { title: str(a, 'titulo')!, weekdays: days, startTime: time(a, 'inicio')!, endTime: time(a, 'fin'), category: str(a, 'categoria', false) });
+      return { ok: true };
+    },
+  },
+  {
+    name: 'movimientos_detectados',
+    description:
+      'Lista los movimientos que el lector sacó de las notificaciones del banco y están esperando confirmación. Para confirmar uno, registra el gasto/compra/ingreso/pago con su notificacion_id; para descartarlo, ignorar_movimiento_detectado.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    writes: false,
+    summarize: () => 'Ver movimientos detectados',
+    run: async (db) =>
+      (await getPendingNotifications(db)).slice(0, 20).map((n) => ({
+        notificacion_id: n.id,
+        fecha: n.posted_at,
+        app: n.parsed_source ?? n.package_name,
+        tipo_probable: n.parsed_kind,
+        monto: n.parsed_amount,
+        comercio: n.parsed_merchant,
+        texto: `${n.title ?? ''} ${n.text ?? ''}`.trim().slice(0, 160),
+      })),
+  },
+  {
+    name: 'ignorar_movimiento_detectado',
+    description: 'Descarta un movimiento detectado que NO es real o ya estaba registrado (no toca saldos).',
+    parameters: { type: 'object', properties: { notificacion_id: { type: 'integer', description: 'Id.' } }, required: ['notificacion_id'] },
+    writes: true,
+    summarize: (a) => `Ignorar movimiento detectado #${a.notificacion_id}`,
+    run: async (db, a) => {
+      await ignoreNotification(db, int(a, 'notificacion_id'));
+      return { ok: true };
+    },
+  },
+  {
+    name: 'gestionar_reto',
+    description: 'Pausa o reactiva un reto, o quita la última marca de hoy de un reto manual. Usa consultar_retos para el id.',
+    parameters: {
+      type: 'object',
+      properties: {
+        reto_id: { type: 'integer', description: 'Id.' },
+        accion: { type: 'string', description: 'Qué hacer.', enum: ['pausar', 'reactivar', 'quitar_marca_hoy'] },
+      },
+      required: ['reto_id', 'accion'],
+    },
+    writes: true,
+    summarize: (a) => `Reto #${a.reto_id}: ${String(a.accion).replace(/_/g, ' ')}`,
+    run: async (db, a) => {
+      const id = int(a, 'reto_id');
+      const accion = str(a, 'accion');
+      if (accion === 'quitar_marca_hoy') await undoLastCheck(db, id, toDateKey(new Date()));
+      else await setChallengeActive(db, id, accion === 'reactivar');
+      return { ok: true };
+    },
+  },
+  {
+    name: 'ajustar_limite',
+    description: 'Cambia un límite: el tope mensual de gasto de una categoría (comida, salidas...) o la meta diaria de calorías.',
+    parameters: {
+      type: 'object',
+      properties: {
+        que: { type: 'string', description: 'Qué límite.', enum: [...EXPENSE_CATEGORIES.map((c) => `gasto_${c}`), 'calorias_diarias'] },
+        valor: { type: 'integer', description: 'Pesos por mes (gasto) o kcal por día. 0 = quitar el límite.' },
+      },
+      required: ['que', 'valor'],
+    },
+    writes: true,
+    summarize: (a) => (a.que === 'calorias_diarias' ? `Meta de calorías → ${a.valor} kcal/día` : `Límite de ${String(a.que).replace('gasto_', '')} → ${cop(Number(a.valor))}/mes`),
+    run: async (db, a) => {
+      const que = str(a, 'que')!;
+      const valor = Number(a.valor);
+      if (!Number.isSafeInteger(valor) || valor < 0) throw new ToolArgError('"valor" debe ser un entero de 0 o más.');
+      await setSetting(db, que === 'calorias_diarias' ? 'kcal_goal' : `budget_${que.replace('gasto_', '')}`, String(valor));
+      return { ok: true };
+    },
+  },
+  {
+    name: 'recordar',
+    description:
+      'Guarda algo que Deivid quiere que recuerdes siempre (gustos, personas, reglas, datos de su vida: "mi novia se llama…", "no me hables de X", "mi jefe es…"). Úsalo también cuando te corrija una preferencia.',
+    parameters: {
+      type: 'object',
+      properties: { dato: { type: 'string', description: 'El dato en una frase corta, en tercera persona ("Deivid prefiere…").' } },
+      required: ['dato'],
+    },
+    writes: true,
+    summarize: (a) => `Recordar: ${a.dato}`,
+    run: async (db, a) => ({ id: await addMemory(db, str(a, 'dato')!) }),
+  },
+  {
+    name: 'olvidar',
+    description: 'Borra un recuerdo guardado (el id viene en la lista de recuerdos de tus instrucciones).',
+    parameters: { type: 'object', properties: { recuerdo_id: { type: 'integer', description: 'Id del recuerdo.' } }, required: ['recuerdo_id'] },
+    writes: true,
+    summarize: (a) => `Olvidar el recuerdo #${a.recuerdo_id}`,
+    run: async (db, a) => {
+      await deleteMemory(db, int(a, 'recuerdo_id'));
+      return { ok: true };
+    },
+  },
   {
     name: 'registrar_ejercicio',
     description:
@@ -744,6 +990,7 @@ export const TOOLS: ToolDef[] = [
     parameters: {
       type: 'object',
       properties: {
+        notificacion_id: { type: 'integer', description: 'Solo si confirma un movimiento detectado (de movimientos_detectados).' },
         monto: { type: 'integer', description: 'Pesos colombianos, entero.' },
         descripcion: { type: 'string', description: 'Qué fue.' },
         categoria: { type: 'string', description: 'Categoría.', enum: EXPENSE_CATEGORIES },
@@ -754,6 +1001,8 @@ export const TOOLS: ToolDef[] = [
     summarize: (a) => `Gasto de ${cop(Number(a.monto))} en ${a.categoria}${a.descripcion ? ` (${a.descripcion})` : ''}`,
     run: (db, a) =>
       addTransaction(db, {
+        notificationId: num(a, 'notificacion_id'),
+        source: a.notificacion_id != null ? 'notification' : 'manual',
         kind: 'expense',
         amount: int(a, 'monto'),
         affectsAccount: true,
@@ -767,6 +1016,7 @@ export const TOOLS: ToolDef[] = [
     parameters: {
       type: 'object',
       properties: {
+        notificacion_id: { type: 'integer', description: 'Solo si confirma un movimiento detectado (de movimientos_detectados).' },
         monto: { type: 'integer', description: 'Pesos, entero.' },
         descripcion: { type: 'string', description: 'De dónde vino.' },
       },
@@ -776,6 +1026,8 @@ export const TOOLS: ToolDef[] = [
     summarize: (a) => `Ingreso de ${cop(Number(a.monto))}${a.descripcion ? ` (${a.descripcion})` : ''}`,
     run: (db, a) =>
       addTransaction(db, {
+        notificationId: num(a, 'notificacion_id'),
+        source: a.notificacion_id != null ? 'notification' : 'manual',
         kind: 'income',
         amount: int(a, 'monto'),
         affectsAccount: true,
@@ -789,6 +1041,7 @@ export const TOOLS: ToolDef[] = [
     parameters: {
       type: 'object',
       properties: {
+        notificacion_id: { type: 'integer', description: 'Solo si confirma un movimiento detectado (de movimientos_detectados).' },
         tarjeta: { type: 'string', description: 'Nombre de la tarjeta, ej. "Falabella" o "Rappi".' },
         monto: { type: 'integer', description: 'Pesos, entero.' },
         descripcion: { type: 'string', description: 'Qué se compró.' },
@@ -801,6 +1054,8 @@ export const TOOLS: ToolDef[] = [
     run: async (db, a) => {
       const card = await findDebt(db, str(a, 'tarjeta')!, true);
       return addTransaction(db, {
+        notificationId: num(a, 'notificacion_id'),
+        source: a.notificacion_id != null ? 'notification' : 'manual',
         kind: 'card_purchase',
         amount: int(a, 'monto'),
         affectsAccount: false,
@@ -866,6 +1121,7 @@ export const TOOLS: ToolDef[] = [
     parameters: {
       type: 'object',
       properties: {
+        notificacion_id: { type: 'integer', description: 'Solo si confirma un movimiento detectado (de movimientos_detectados).' },
         deuda: { type: 'string', description: 'Nombre de la deuda, ej. "Rappi", "Steven", "Claro celular 1".' },
         monto: { type: 'integer', description: 'Pesos, entero.' },
         desde_bancolombia: { type: 'boolean', description: 'false si lo pagó otra persona o salió de otra cuenta.' },
@@ -877,6 +1133,8 @@ export const TOOLS: ToolDef[] = [
     run: async (db, a) => {
       const debt = await findDebt(db, str(a, 'deuda')!);
       return addTransaction(db, {
+        notificationId: num(a, 'notificacion_id'),
+        source: a.notificacion_id != null ? 'notification' : 'manual',
         kind: 'debt_payment',
         amount: int(a, 'monto'),
         debtId: debt.id,

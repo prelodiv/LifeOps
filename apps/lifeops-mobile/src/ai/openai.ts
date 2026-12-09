@@ -53,6 +53,8 @@ export async function callModel(opts: {
   instructions: string;
   input: InputItem[];
   previousResponseId: string | null;
+  /** Herramientas que elige el router para este mensaje. null = todas. */
+  tools?: string[] | null;
 }): Promise<ModelTurn> {
   const key = await getApiKey();
   if (!key) throw new AiError('Falta tu clave de OpenAI. Ponla en Ajustes → Asistente.');
@@ -69,7 +71,7 @@ export async function callModel(opts: {
         model: opts.model,
         instructions: opts.instructions, // se reenvía siempre: no se hereda con previous_response_id
         input: opts.input,
-        tools: TOOL_SCHEMAS,
+        tools: opts.tools ? TOOL_SCHEMAS.filter((t) => opts.tools!.includes(t.name)) : TOOL_SCHEMAS,
         previous_response_id: opts.previousResponseId ?? undefined,
       }),
     });

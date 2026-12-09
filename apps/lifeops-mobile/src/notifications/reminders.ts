@@ -4,6 +4,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getRemindableEvents, toDateKey } from '@/db/repo';
 
+import { scheduleSaikyNudge } from './saiky-nudge';
+
 const CHANNEL_ID = 'recordatorios';
 const DIGEST_HOUR = 21; // resumen de mañana a las 9 p. m.
 
@@ -86,5 +88,7 @@ export async function syncReminders(db: SQLiteDatabase): Promise<number> {
     });
     scheduled += 1;
   }
+  // cancelAll de arriba también borró el aviso de Saiky: se vuelve a programar.
+  await scheduleSaikyNudge(db).catch(() => undefined);
   return scheduled;
 }

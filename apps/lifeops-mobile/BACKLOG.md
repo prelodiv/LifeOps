@@ -55,6 +55,17 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] Arreglo: la nota de voz fallaba con "Unsupported FormDataPart implementation" (el fetch de Expo SDK 58 no acepta { uri, name, type }); ahora se adjunta el File de expo-file-system
 - [x] Botón "Saiky" en el panel rápido de Android (Ajustes → Saiky en el panel rápido): abre Saiky escuchando, corta solo al quedarte callado y envía
 
+## Hecho (8 dic 2026)
+
+- [x] Colección: Pragmata (9.5), Un trabajo maldito (8.0) y el póster de La nueva Focker
+- [x] **Saiky asistente de verdad**:
+  - Orquestador con etiquetas (`src/ai/router.ts`): cada mensaje manda solo los grupos de herramientas que tocan (plata, agenda, salud, colección, metas, retos, ajustes) → 8–18 herramientas en vez de ~45; si no reconoce el tema, manda todas. Queda registrado en el Laboratorio como herramienta `router`
+  - Autonomía: lo seguro (comidas, marcadores, ejercicio, reseñas, retos, eventos, recuerdos) lo aplica solo; plata, saldos y borrados siempre se confirman. Interruptor en Ajustes
+  - Voz de respuesta: si le hablas, te contesta hablando (expo-speech)
+  - Memoria: herramientas recordar / olvidar; los recuerdos van en sus instrucciones
+  - Herramientas nuevas: crear_deuda, gestionar_evento, agregar_bloque_rutina, movimientos_detectados (+ confirmar con notificacion_id), ignorar_movimiento_detectado, gestionar_reto, ajustar_limite; borrar_registro ahora borra obras, metas, pasos, abonos, retos, eventos, deudas y medidas
+  - Saiky habla primero: a las 8 p. m. avisa los retos del día que faltan y los semanales en riesgo
+
 ## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
 
 - [x] (3 dic) **Saiky 1.0**: nombre Saiky; fase 1 de observabilidad (trazas, Laboratorio en el menú, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8)
@@ -62,7 +73,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] (3 dic) Botón de Saiky en el panel rápido (abre escuchando)
 - [ ] "Hola Saiky": palabra de activación y reconocimiento de mi voz (Picovoice; necesito crear mi AccessKey)
 - [x] (3 dic) Comandos rápidos sin IA: "me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10" → marcador al instante
-- [ ] **Saiky hace TODO lo de la app** (pedido 3 dic). Revisión del 3 dic — acciones de la app que Saiky todavía no tiene:
+- [x] (8 dic) **Saiky hace TODO lo de la app** (pedido 3 dic). Revisión del 3 dic — acciones de la app que Saiky todavía no tiene:
   - Deudas: crear deuda nueva (`createDebt`), borrar deuda
   - Agenda: marcar evento hecho (`toggleEvent`), editar evento (`updateEvent`), borrar evento; bloques de rutina diaria (`addRoutineBlock` / `deleteRoutineBlock`)
   - Lector: listar movimientos detectados pendientes y confirmarlos / ignorarlos (`ignoreNotification`)
@@ -70,7 +81,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
   - Colección / Metas / Retos: borrar obra, meta, paso, abono; pausar / borrar reto; deshacer marca de reto
   - Ajustes: límites mensuales (comida, salidas), meta de calorías, modo de IA
   - Idea: ampliar `borrar_registro` con todos esos tipos en vez de una herramienta por cada borrado
-- [ ] **Orquestador con etiquetas (fase 2)**: cada herramienta lleva tags (plata, agenda, salud, coleccion, metas, retos, ajustes); un router (reglas + IA barata si hay duda) elige qué grupos mandar al modelo en cada mensaje → menos tokens y menos errores de herramienta. Guardar los tags elegidos en la traza y verlos por tag en el Laboratorio
+- [x] (8 dic) **Orquestador con etiquetas (fase 2)**: cada herramienta lleva tags (plata, agenda, salud, coleccion, metas, retos, ajustes); un router (reglas + IA barata si hay duda) elige qué grupos mandar al modelo en cada mensaje → menos tokens y menos errores de herramienta. Guardar los tags elegidos en la traza y verlos por tag en el Laboratorio
 - [ ] Fase 2: router de intención con IA barata + herramientas por grupo
 - [ ] Fase 3: evals con frases doradas sacadas de las trazas
 
@@ -112,7 +123,7 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 
 ### IA
 - [ ] Que la IA lea notificaciones y proponga eventos para la agenda
-- [ ] Voz de respuesta (texto a voz)
+- [x] (8 dic) Voz de respuesta (texto a voz)
 - [ ] Mover la clave de OpenAI a un backend propio (AI Orchestrator)
 
 ### Diseño

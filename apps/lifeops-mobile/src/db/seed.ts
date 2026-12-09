@@ -181,8 +181,16 @@ export async function seedLibraryOnce(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     for (const l of seedData.library ?? []) {
       // Idempotente por título y tipo: si ya la agregó a mano, no se duplica.
-      const exists = await db.getFirstAsync('SELECT id FROM library_items WHERE kind = ? AND lower(title) = lower(?)', l.kind, l.title);
-      if (exists) continue;
+      const exists = await db.getFirstAsync<{ id: number; cover_uri: string | null }>(
+        'SELECT id, cover_uri FROM library_items WHERE kind = ? AND lower(title) = lower(?)',
+        l.kind,
+        l.title,
+      );
+      if (exists) {
+        // Ya estaba: solo se le pone el póster si no tenía (la app lo descarga al abrir la Colección).
+        if (!exists.cover_uri && l.coverUrl) await db.runAsync('UPDATE library_items SET cover_uri = ? WHERE id = ?', l.coverUrl, exists.id);
+        continue;
+      }
       await db.runAsync(
         'INSERT INTO library_items (kind, title, status, rating, opinion, cover_uri, finished_on, collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         l.kind,
