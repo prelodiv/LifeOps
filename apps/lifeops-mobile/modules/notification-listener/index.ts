@@ -18,7 +18,8 @@ interface NotificationListenerNative {
   updateWidget?(json: string): void;
   wakeStatus?(): WakeStatus;
   downloadWakeModel?(): Promise<string>;
-  startWake?(): string;
+  startWake?(phrase: string): string;
+  resumeWake?(): void;
   stopWake?(): void;
   openOverlaySettings?(): void;
   requestPinWidget?(): string;
@@ -53,7 +54,10 @@ export interface WakeStatus {
 /** "Hola Saiky" (Vosk): estado, descarga del modelo, prender y apagar. */
 export const wakeStatus = (): WakeStatus => (native?.wakeStatus ? native.wakeStatus() : { modelo: false, escuchando: false });
 export const downloadWakeModel = async () => (native?.downloadWakeModel ? native.downloadWakeModel() : 'no_soportado');
-export const startWake = () => (native?.startWake ? native.startWake() : 'no_soportado');
+export type WakePhrase = 'oye_asistente' | 'hola_asistente' | 'saiky';
+export const startWake = (phrase: WakePhrase = 'hola_asistente') => (native?.startWake ? native.startWake(phrase) : 'no_soportado');
+/** Saiky terminó de oírte: que el modo escucha vuelva ya. */
+export const resumeWake = () => native?.resumeWake?.();
 export const stopWake = () => native?.stopWake?.();
 export const openOverlaySettings = () => native?.openOverlaySettings?.();
 

@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { resumeWake } from '../../modules/notification-listener';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import * as Speech from 'expo-speech';
@@ -129,7 +130,13 @@ export default function AsistenteScreen() {
     if (!talkBack.current) return;
     const clean = reply.replace(/[*_#`>]/g, '').replace(/\p{Extended_Pictographic}/gu, '').slice(0, 900);
     Speech.stop();
-    Speech.speak(clean, { language: voiceRef.current ? undefined : 'es-US', voice: voiceRef.current || undefined, rate: 1.05 });
+    Speech.speak(clean, {
+      language: voiceRef.current ? undefined : 'es-US',
+      voice: voiceRef.current || undefined,
+      rate: 1.05,
+      // Terminó de contestar: el modo escucha vuelve a oír de una.
+      onDone: () => resumeWake(),
+    });
   };
   const health = tema === 'salud';
   const scroll = useRef<ScrollViewInstance>(null);

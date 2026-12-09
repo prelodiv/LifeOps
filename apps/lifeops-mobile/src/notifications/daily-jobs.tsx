@@ -6,7 +6,7 @@ import { backupDb } from '@/db/backup';
 import { getSetting } from '@/db/repo';
 import { refreshTrmIfStale } from '@/domain/trm';
 
-import { startWake, wakeStatus } from '../../modules/notification-listener';
+import { startWake, wakeStatus, type WakePhrase } from '../../modules/notification-listener';
 
 import { emitDataChanged, onDataChanged } from './bus';
 import { setupNotifications, syncReminders } from './reminders';
@@ -26,8 +26,8 @@ export function DailyJobs() {
     backup();
     // El widget se repinta con cada cambio de datos (comida, marcador, gasto...).
     // Si dejaste "Hola Saiky" prendido y Android lo mató, se vuelve a prender al abrir la app.
-    void getSetting(db, 'saiky_escucha', '0').then((v) => {
-      if (v === '1' && !wakeStatus().escuchando) startWake();
+    void Promise.all([getSetting(db, 'saiky_escucha', '0'), getSetting(db, 'saiky_frase', 'hola_asistente')]).then(([on, phrase]) => {
+      if (on === '1' && !wakeStatus().escuchando) startWake(phrase as WakePhrase);
     });
     const widget = () => void refreshWidget(db).catch(() => undefined);
     widget();

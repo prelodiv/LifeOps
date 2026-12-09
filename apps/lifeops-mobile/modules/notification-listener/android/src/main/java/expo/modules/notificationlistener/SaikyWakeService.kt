@@ -38,6 +38,7 @@ class SaikyWakeService : Service(), RecognitionListener {
   private var model: Model? = null
   private val main = Handler(Looper.getMainLooper())
   private var triggeredAt = 0L
+  private var paused = false
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,6 +46,13 @@ class SaikyWakeService : Service(), RecognitionListener {
     if (intent?.action == ACTION_STOP) {
       stopSelf()
       return START_NOT_STICKY
+    }
+    intent?.getStringExtra(EXTRA_PHRASE)?.let { phrase = it }
+    if (intent?.action == ACTION_RESUME) {
+      // Saiky ya terminó de oírte: vuelve a escuchar de una (sin esperar los 90 s).
+      main.removeCallbacksAndMessages(null)
+      if (speech == null || paused) Thread { startListening() }.start()
+      return START_STICKY
     }
     val n = ongoingNotification(this)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -57,15 +65,29 @@ class SaikyWakeService : Service(), RecognitionListener {
     return START_STICKY
   }
 
+  @Synchronized
   private fun startListening() {
+    val m = try {
+      model ?: Model(modelDir(this).absolutePath).also { model = it }
+    } catch (e: Exception) {
+      // Sin modelo no hay nada que hacer: se apaga y Ajustes muestra el error.
+      lastError = "modelo: ${e.message ?: e}"
+      stopSelf()
+      return
+    }
     try {
-      val m = model ?: Model(modelDir(this).absolutePath).also { model = it }
-      val rec = Recognizer(m, 16000f)
+      val grammar = GRAMMARS[phrase]
+      // Con lista cerrada Vosk solo considera esas frases (+ [unk] para todo lo demás): casi no falla.
+      val rec = if (grammar != null) Recognizer(m, 16000f, grammar) else Recognizer(m, 16000f)
       speech?.shutdown()
       speech = SpeechService(rec, 16000f).also { it.startListening(this) }
+      paused = false
+      lastError = null
     } catch (e: Exception) {
-      lastError = e.message ?: e.toString()
-      stopSelf()
+      // El micrófono puede estar ocupado (Saiky grabando, una llamada): reintenta en 10 s en vez de apagarse.
+      lastError = "micrófono: ${e.message ?: e}"
+      speech = null
+      main.postDelayed({ if (running) Thread { startListening() }.start() }, 10_000)
     }
   }
 
@@ -87,12 +109,13 @@ class SaikyWakeService : Service(), RecognitionListener {
   private fun check(json: String?, field: String) {
     if (json.isNullOrEmpty()) return
     val text = runCatching { JSONObject(json).optString(field) }.getOrNull() ?: return
-    if (!WAKE.containsMatchIn(normalize(text))) return
+    if (!matches(normalize(text))) return
     val now = System.currentTimeMillis()
     if (now - triggeredAt < 5000) return
     triggeredAt = now
     // Suelta el micrófono para que Saiky grabe, y vuelve a escuchar en 90 s.
     speech?.stop()
+    paused = true
     wake()
     main.postDelayed({ if (running) Thread { startListening() }.start() }, RESUME_MS)
   }
@@ -138,6 +161,23 @@ class SaikyWakeService : Service(), RecognitionListener {
     private const val ALERT_ID = 4102
     private const val RESUME_MS = 90_000L
     const val ACTION_STOP = "expo.modules.notificationlistener.WAKE_STOP"
+    const val ACTION_RESUME = "expo.modules.notificationlistener.WAKE_RESUME"
+    const val EXTRA_PHRASE = "phrase"
+
+    /** Frase elegida en Ajustes: oye_asistente | hola_asistente | saiky (experimental, por sonido). */
+    @Volatile
+    var phrase = "hola_asistente"
+
+    private val GRAMMARS = mapOf(
+      "oye_asistente" to "[\"oye asistente\", \"[unk]\"]",
+      "hola_asistente" to "[\"hola asistente\", \"[unk]\"]",
+    )
+    private val PHRASE_TEXT = mapOf("oye_asistente" to "oye asistente", "hola_asistente" to "hola asistente")
+
+    private fun matches(text: String): Boolean {
+      val p = PHRASE_TEXT[phrase] ?: return WAKE.containsMatchIn(text)
+      return text.contains(p)
+    }
     private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
 
     @Volatile
@@ -203,7 +243,7 @@ class SaikyWakeService : Service(), RecognitionListener {
       return Notification.Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.ic_saiky_tile)
         .setContentTitle("Saiky escuchando")
-        .setContentText("Di «Hola Saiky». Todo pasa dentro del celular.")
+        .setContentText("Di «${PHRASE_TEXT[phrase]?.replaceFirstChar { it.uppercase() } ?: "Hola Saiky"}». Todo pasa dentro del celular.")
         .setOngoing(true)
         .addAction(Notification.Action.Builder(null, "Dejar de escuchar", stop).build())
         .build()

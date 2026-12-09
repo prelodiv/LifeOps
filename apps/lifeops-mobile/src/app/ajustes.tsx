@@ -20,6 +20,7 @@ import {
   startWake,
   stopWake,
   wakeStatus,
+  type WakePhrase,
 } from '../../modules/notification-listener';
 
 export default function AjustesScreen() {
@@ -47,6 +48,15 @@ export default function AjustesScreen() {
   // "Hola Saiky" con Vosk: escucha dentro del celular.
   const [wakeOn, setWakeOn] = useState(() => wakeStatus().escuchando);
   const [wakeBusy, setWakeBusy] = useState('');
+  const [phrase, setPhrase] = useState<WakePhrase>('hola_asistente');
+  useEffect(() => {
+    void getSetting(db, 'saiky_frase', 'hola_asistente').then((v) => setPhrase(v as WakePhrase));
+  }, [db]);
+  const pickPhrase = async (p: WakePhrase) => {
+    setPhrase(p);
+    await setSetting(db, 'saiky_frase', p);
+    if (wakeStatus().escuchando) startWake(p); // reinicia con la frase nueva
+  };
   const setWake = async (on: boolean) => {
     if (!on) {
       stopWake();
@@ -62,7 +72,7 @@ export default function AjustesScreen() {
       if (r !== 'listo') return Alert.alert('No se pudo descargar', `${r}. Revisa el internet y vuelve a intentar.`);
       st = wakeStatus();
     }
-    const r = startWake();
+    const r = startWake(phrase);
     if (r !== 'ok') return Alert.alert('No arrancó', r);
     setWakeOn(true);
     await setSetting(db, 'saiky_escucha', '1');
@@ -229,7 +239,13 @@ export default function AjustesScreen() {
         <Chip label="Escuchando" selected={wakeOn} onPress={() => void setWake(true)} />
         <Chip label="Apagado" selected={!wakeOn} onPress={() => void setWake(false)} />
       </View>
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <Chip label="«Oye asistente»" selected={phrase === 'oye_asistente'} onPress={() => void pickPhrase('oye_asistente')} />
+        <Chip label="«Hola asistente» ★" selected={phrase === 'hola_asistente'} onPress={() => void pickPhrase('hola_asistente')} />
+        <Chip label="«Hola Saiky» (experimental)" selected={phrase === 'saiky'} onPress={() => void pickPhrase('saiky')} />
+      </View>
       <Text style={[T.small, { fontSize: 12 }]}>
+        {wakeStatus().error ? `Último problema: ${wakeStatus().error}. ` : ''}
         {wakeBusy ||
           'Di «Hola Saiky» y se abre escuchando, sin tocar nada. El reconocimiento pasa dentro del celular (Vosk), sin mandar audio a ningún lado. Deja una notificación fija mientras escucha y gasta algo de batería: ideal manejando o con el celular cargando.'}
       </Text>

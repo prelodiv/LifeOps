@@ -155,11 +155,20 @@ class NotificationListenerModule : Module() {
       Thread { promise.resolve(SaikyWakeService.downloadModel(ctx)) }.start()
     }
 
-    Function("startWake") {
+    Function("startWake") { phrase: String ->
       val ctx = context ?: return@Function "sin_contexto"
       if (!SaikyWakeService.modelReady(ctx)) return@Function "sin_modelo"
-      ctx.startForegroundService(Intent(ctx, SaikyWakeService::class.java))
+      ctx.startForegroundService(Intent(ctx, SaikyWakeService::class.java).putExtra(SaikyWakeService.EXTRA_PHRASE, phrase))
       "ok"
+    }
+
+    /** Saiky terminó de oírte: el servicio vuelve a escuchar ya. */
+    Function("resumeWake") {
+      val ctx = context ?: return@Function Unit
+      if (SaikyWakeService.running) {
+        ctx.startService(Intent(ctx, SaikyWakeService::class.java).setAction(SaikyWakeService.ACTION_RESUME))
+      }
+      Unit
     }
 
     Function("stopWake") {
