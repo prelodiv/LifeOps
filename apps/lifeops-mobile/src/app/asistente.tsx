@@ -99,7 +99,16 @@ const VOICE_PRESET = {
 
 export default function AsistenteScreen() {
   const db = useSQLiteContext();
-  const { tema, voz, t: vozToken, pregunta } = useLocalSearchParams<{ tema?: string; voz?: string; t?: string; pregunta?: string }>();
+  const { tema, voz, t: vozToken, pregunta, semana, diario } = useLocalSearchParams<{
+    tema?: string;
+    voz?: string;
+    t?: string;
+    pregunta?: string;
+    semana?: string;
+    diario?: string;
+  }>();
+  // Resumen del día: el relato es largo, se aguantan pausas más largas y hasta 3 minutos.
+  const journalMode = useRef(false);
   // Modo voz: se abrió desde el botón del panel rápido. Escucha, corta solo al quedarse callado y envía.
   const voiceMode = useRef(false);
   const heardVoice = useRef(false);
@@ -202,10 +211,16 @@ export default function AsistenteScreen() {
         await endTrace(db, voiceTrace, said ? 'ok' : 'error', { finalText: said || null, error: said ? null : 'Transcripción vacía' });
         await setSetting(db, 'ai_audio_seconds', String(Number(await getSetting(db, 'ai_audio_seconds', '0')) + seconds));
         await refreshSpend();
-        if (said && voiceMode.current) {
+        // Asistente de verdad: lo que dices se envía de una (si había algo escrito, va junto).
+        if (said) {
           voiceMode.current = false;
-          sendRef.current(said);
-        } else if (said) setText((prev) => (prev ? `${prev} ${said}` : said));
+          const journal = journalMode.current;
+          journalMode.current = false;
+          const typed = text.trim();
+          setText('');
+          const full = typed ? `${typed} ${said}` : said;
+          sendRef.current(journal ? `Resumen de mi día: ${full}` : full);
+        }
       } catch (e) {
         const msg = e instanceof AiError ? e.message : `No se pudo transcribir: ${String(e)}`;
         await recordModelCall(db, voiceTrace, { step: 0, model: getTranscribeModel() ?? 'transcripción', audioSeconds: seconds, latencyMs: clock() - t0, ok: false, error: msg });
@@ -223,12 +238,49 @@ export default function AsistenteScreen() {
       Speech.stop();
       await recorder.prepareToRecordAsync();
       recorder.record();
+      // Corte automático también con el micrófono del chat: te callas y envía.
+      voiceMode.current = true;
+      heardVoice.current = false;
+      lastLoudAt.current = clock();
       heardVoice.current = false;
       lastLoudAt.current = clock();
     } catch (e) {
       push({ role: 'error', text: `No se pudo grabar: ${e instanceof Error ? e.message : String(e)}` });
     }
   };
+
+  // Desde la notificación de las 9 p. m.: Saiky pregunta en voz alta y queda escuchando el relato del día.
+  useEffect(() => {
+    if (diario !== '1') return;
+    talkBack.current = true;
+    journalMode.current = true;
+    setTimeout(
+      () =>
+        push({
+          role: 'assistant',
+          traceId: null,
+          text: '¿Qué hiciste hoy? Cuéntamelo todo de corrido, desde que te levantaste. Yo reviso qué ya estaba y lleno lo que falta.',
+        }),
+      0,
+    );
+    Speech.speak('¿Qué hiciste hoy? Cuéntamelo todo, desde que te levantaste.', {
+      language: voiceRef.current ? undefined : 'es-US',
+      voice: voiceRef.current || undefined,
+      onDone: () => {
+        voiceMode.current = true;
+        void toggleMic();
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diario]);
+
+  // Desde la notificación del domingo: pide el análisis de la semana y lo lee en voz alta.
+  useEffect(() => {
+    if (semana !== '1') return;
+    talkBack.current = true;
+    const id = setTimeout(() => sendRef.current('Hazme el análisis de mi semana'), 400);
+    return () => clearTimeout(id);
+  }, [semana]);
 
   // Botón del panel rápido: cada toque trae un t nuevo y arranca a escuchar.
   useEffect(() => {
@@ -249,7 +301,9 @@ export default function AsistenteScreen() {
       lastLoudAt.current = now;
     }
     const elapsed = recState.durationMillis ?? 0;
-    if ((heardVoice.current && now - lastLoudAt.current > 1800) || elapsed > 60_000) {
+    const silence = journalMode.current ? 4000 : 1800;
+    const maxMs = journalMode.current ? 180_000 : 60_000;
+    if ((heardVoice.current && now - lastLoudAt.current > silence) || elapsed > maxMs) {
       voiceMode.current = voiceMode.current && heardVoice.current; // sin voz no se envía nada
       setTimeout(() => void toggleMic(), 0);
     }

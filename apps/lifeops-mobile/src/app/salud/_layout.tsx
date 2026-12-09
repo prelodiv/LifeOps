@@ -14,7 +14,7 @@ function TabIcon({ name, color, focused }: { name: IconName; color: ColorValue; 
 
 type IconProps = { color: ColorValue; focused: boolean };
 
-/** Módulo Salud: comida y composición corporal. */
+/** Módulo Salud: comida, sueño y composición corporal. */
 export default function SaludLayout() {
   const insets = useSafeAreaInsets();
   return (
@@ -36,6 +36,7 @@ export default function SaludLayout() {
         tabBarLabelStyle: { fontWeight: '900', fontStyle: 'italic', letterSpacing: 1, textTransform: 'uppercase', fontSize: 10 },
       }}>
       <Tabs.Screen name="index" options={{ title: 'Dieta', tabBarIcon: (p: IconProps) => <TabIcon name="restaurant-outline" {...p} /> }} />
+      <Tabs.Screen name="sueno" options={{ title: 'Sueño', tabBarIcon: (p: IconProps) => <TabIcon name="moon-outline" {...p} /> }} />
       <Tabs.Screen name="cuerpo" options={{ title: 'Cuerpo', tabBarIcon: (p: IconProps) => <TabIcon name="body-outline" {...p} /> }} />
     </Tabs>
   );

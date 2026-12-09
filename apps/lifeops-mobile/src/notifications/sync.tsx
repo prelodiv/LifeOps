@@ -25,9 +25,12 @@ export function NotificationSync() {
       if (items.length > 0 && (await ingestNotifications(db, items)) > 0) emitDataChanged();
     };
 
+    Listener.ensureConnected();
     void drainNow();
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void drainNow();
+      if (state !== 'active') return;
+      Listener.ensureConnected();
+      void drainNow();
     });
     const unsubscribe = Listener.subscribe((item) => {
       void ingestNotifications(db, [item]).then((n) => {

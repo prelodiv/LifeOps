@@ -38,6 +38,7 @@ export default function CarteraLayout() {
       }}>
       <Tabs.Screen name="index" options={{ title: 'Resumen', tabBarIcon: (p: IconProps) => <TabIcon name="pulse" {...p} /> }} />
       <Tabs.Screen name="deudas" options={{ title: 'Deudas', tabBarIcon: (p: IconProps) => <TabIcon name="flame-outline" {...p} /> }} />
+      <Tabs.Screen name="pagos" options={{ title: 'Pagos', tabBarIcon: (p: IconProps) => <TabIcon name="calendar-outline" {...p} /> }} />
       <Tabs.Screen
         name="confirmar"
         options={{ title: 'Confirmar', tabBarIcon: (p: IconProps) => <TabIcon name="flash-outline" {...p} /> }}

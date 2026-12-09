@@ -8,6 +8,39 @@ import { getChallengeViews } from '@/db/challenges';
 import { getSetting, setSetting } from '@/db/repo';
 
 const NUDGE_HOUR = 20;
+const REVIEW_HOUR = 19;
+
+const JOURNAL_HOUR = 21;
+
+/** Todos los días 9 p. m.: "¿Qué hiciste hoy?". Al tocarla, Saiky pregunta y escucha el resumen del día. */
+export async function scheduleDailyJournal(db: SQLiteDatabase): Promise<void> {
+  const prev = await getSetting(db, 'saiky_journal_id', '');
+  if (prev) await Notifications.cancelScheduledNotificationAsync(prev).catch(() => undefined);
+  const id = await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Saiky · resumen del día',
+      body: '¿Qué hiciste hoy? Toca y cuéntamelo de corrido: yo lleno lo que falte.',
+      data: { url: '/asistente?diario=1' },
+    },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: JOURNAL_HOUR, minute: 0, channelId: 'recordatorios' },
+  });
+  await setSetting(db, 'saiky_journal_id', id);
+}
+
+/** Domingo 7 p. m.: "Tu semana está lista". Al tocarla, Saiky hace el análisis y te lo lee. */
+export async function scheduleWeeklyReview(db: SQLiteDatabase): Promise<void> {
+  const prev = await getSetting(db, 'saiky_review_id', '');
+  if (prev) await Notifications.cancelScheduledNotificationAsync(prev).catch(() => undefined);
+  const id = await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Saiky · tu semana',
+      body: 'Ya tengo el análisis de tu semana: sueño, plata, gym y retos. Toca y te lo cuento.',
+      data: { url: '/asistente?semana=1' },
+    },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: 1, hour: REVIEW_HOUR, minute: 0, channelId: 'recordatorios' },
+  });
+  await setSetting(db, 'saiky_review_id', id);
+}
 
 export async function scheduleSaikyNudge(db: SQLiteDatabase): Promise<void> {
   const prev = await getSetting(db, 'saiky_nudge_id', '');

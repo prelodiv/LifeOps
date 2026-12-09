@@ -1,4 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Modo escucha "Hola Saiky": micrófono en un servicio en primer plano. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.INTERNET" />
   <!-- Saiky crea alarmas en la app Reloj. -->
   <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
   <!-- Para abrir Spotify, Maps o WhatsApp con intents (visibilidad de paquetes, Android 11+). -->
@@ -35,5 +42,22 @@
         <action android:name="android.service.quicksettings.action.QS_TILE" />
       </intent-filter>
     </service>
+
+    <!-- "Hola Saiky": escucha con Vosk dentro del celular. -->
+    <service
+      android:name="expo.modules.notificationlistener.SaikyWakeService"
+      android:exported="false"
+      android:foregroundServiceType="microphone" />
+
+    <!-- Widget de la pantalla de inicio: puntaje del día + botón de Saiky. -->
+    <receiver
+      android:name="expo.modules.notificationlistener.SaikyWidgetProvider"
+      android:label="LiveOps · Hoy"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/saiky_widget_info" />
+    </receiver>
   </application>
 </manifest>

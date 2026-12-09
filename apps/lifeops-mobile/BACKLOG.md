@@ -66,12 +66,40 @@ Al terminar algo, se marca con `[x]` y la fecha.
   - Herramientas nuevas: crear_deuda, gestionar_evento, agregar_bloque_rutina, movimientos_detectados (+ confirmar con notificacion_id), ignorar_movimiento_detectado, gestionar_reto, ajustar_limite; borrar_registro ahora borra obras, metas, pasos, abonos, retos, eventos, deudas y medidas
   - Saiky habla primero: a las 8 p. m. avisa los retos del día que faltan y los semanales en riesgo
 
+## Hecho (8 dic 2026, noche)
+
+- [x] Saiky maneja el teléfono: alarmas en el Reloj, música (siguiente/pausa/play/volumen), Spotify con búsqueda, Maps con ruta
+- [x] "No puedo": cuando no sabe hacer algo dice por qué y lo anota (Laboratorio → Lo que te pidió y no pudo)
+- [x] "Estoy llegando al gym, hoy toca pecho" sin IA, con el grupo muscular
+- [x] Selector de voz del teléfono en Ajustes (voz de OpenAI descartada por ahora: ~US$0,015/min)
+- [x] Lector de notificaciones: se reconecta solo al abrir la app (MagicOS lo dejaba "con permiso" pero desconectado) y con la app cerrada avisa "Saiky vio un movimiento"
+- [x] Copia de seguridad: la app copia la base al salir; el script de instalación la baja a `private/backups` en el PC
+- [x] Sueño: Saiky lee el pantallazo de Honor Health → noche guardada, marcadores de dormir/despertar y pantalla Salud → Sueño
+- [x] Pagos del mes: lista de pagos fijos + cuotas de deudas, con pagado / pendiente (Cartera → Pagos)
+- [x] Tasa de Rappi: 29,27% E.A. (usura dic 2026), ≈ 2,16% mensual
+
+## Pedido 8 dic 2026 (siguiente)
+
+- [x] (8 dic) **"Hola Saiky" con Vosk** (Picovoice ya no tiene plan gratis personal): modo escucha prendible/apagable, notificación fija, modelo español pequeño
+- [x] (8 dic) **Pantalla "Hoy"** con puntaje del día (sueño, gym, comida, plata, retos) y qué falta
+- [x] (8 dic) **Widget** en la pantalla de inicio: puntaje, retos de hoy, botón de Saiky
+- [x] (8 dic) **Análisis inteligente semanal** (domingo): Saiky cruza sueño, gasto, gym y retos y te lo lee
+- [x] (8 dic) **WhatsApp**: "escríbele a X que voy tarde" (abre WhatsApp con el mensaje listo; necesita leer contactos)
+- [x] (8 dic) Llamar a alguien por voz (abre el marcador listo)
+- [x] (8 dic) **Resumen del día** a las 9 p. m.: Saiky pregunta en voz alta, escucha el relato (hasta 3 min, pausas de 4 s), revisa lo que ya estaba y llena lo que falta a su hora; queda en el diario
+- [x] (8 dic) La voz se envía de una (sin confirmar) y corta sola al callarse; el botón también corta
+- [x] (8 dic) Tocar una notificación abre su pantalla (antes solo abría la app)
+- [ ] "Hola Saiky": afinar la detección con uso real (Vosk no conoce "Saiky", se acepta por cómo suena)
+- [ ] Llenar la lista de pagos fijos con todo lo que se paga mes a mes (servicios, gym, suscripciones…) — Deivid pasa la lista
+- [ ] Proyección de cuándo termina cada deuda con la tasa real
+- [ ] Afinar las reglas del lector con notificaciones reales de Bancolombia, Rappi y Falabella
+
 ## Saiky (agente) — ver `docs/ai/saiky-agente-roadmap.md`
 
 - [x] (3 dic) **Saiky 1.0**: nombre Saiky; fase 1 de observabilidad (trazas, Laboratorio en el menú, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8)
 - [ ] RAG con embeddings sobre mis datos (plan, reseñas, metas, notas)
 - [x] (3 dic) Botón de Saiky en el panel rápido (abre escuchando)
-- [ ] "Hola Saiky": palabra de activación y reconocimiento de mi voz (Picovoice; necesito crear mi AccessKey)
+- [ ] "Hola Saiky": palabra de activación (Vosk; Picovoice dejó de ser gratis)
 - [x] (3 dic) Comandos rápidos sin IA: "me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10" → marcador al instante
 - [x] (8 dic) **Saiky hace TODO lo de la app** (pedido 3 dic). Revisión del 3 dic — acciones de la app que Saiky todavía no tiene:
   - Deudas: crear deuda nueva (`createDebt`), borrar deuda
@@ -82,7 +110,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
   - Ajustes: límites mensuales (comida, salidas), meta de calorías, modo de IA
   - Idea: ampliar `borrar_registro` con todos esos tipos en vez de una herramienta por cada borrado
 - [x] (8 dic) **Orquestador con etiquetas (fase 2)**: cada herramienta lleva tags (plata, agenda, salud, coleccion, metas, retos, ajustes); un router (reglas + IA barata si hay duda) elige qué grupos mandar al modelo en cada mensaje → menos tokens y menos errores de herramienta. Guardar los tags elegidos en la traza y verlos por tag en el Laboratorio
-- [ ] Fase 2: router de intención con IA barata + herramientas por grupo
+- [x] (8 dic) Fase 2: router de intención (por reglas, sin IA) + herramientas por grupo
 - [ ] Fase 3: evals con frases doradas sacadas de las trazas
 
 ## Siguiente
@@ -111,7 +139,7 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 (en iPhone sí manda a Apple Health, pero el sueño solo como duración total). Plan:
 - [ ] Revisar en el teléfono si Honor Health aparece en Ajustes → Health Connect (por si cambió)
 - [ ] Pasos: leer la notificación de Honor Health ("7242/8000 pasos") con el lector que ya existe
-- [ ] Sueño: estadística con los marcadores "Me fui a dormir" / "Me desperté" (ya existen) y gráfica en Status
+- [x] (8 dic) Sueño: estadística con los marcadores "Me fui a dormir" / "Me desperté" (ya existen) y gráfica en Status
 - [ ] Si algún día Honor soporta Health Connect: integrarlo (pasos, sueño por etapas, ritmo cardíaco)
 
 ### Colección (para el blog)

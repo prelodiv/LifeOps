@@ -11,7 +11,15 @@ import type { Account, Recurring } from '@/db/types';
 import { formatCop, formatMoney, parseCopInput, toCop } from '@/domain/money';
 import { Btn, Chip, Field, HpBar, Panel, Screen, SectionLabel } from '@/ui/components';
 import { C, T } from '@/ui/theme';
-import { requestSaikyTile } from '../../modules/notification-listener';
+import {
+  downloadWakeModel,
+  openOverlaySettings,
+  requestPinWidget,
+  requestSaikyTile,
+  startWake,
+  stopWake,
+  wakeStatus,
+} from '../../modules/notification-listener';
 
 export default function AjustesScreen() {
   const db = useSQLiteContext();
@@ -34,6 +42,36 @@ export default function AjustesScreen() {
     await setSetting(db, 'saiky_voz', id);
     Speech.stop();
     Speech.speak('Hola, soy Saiky. Así sueno ahora.', id ? { voice: id } : { language: 'es-US' });
+  };
+  // "Hola Saiky" con Vosk: escucha dentro del celular.
+  const [wakeOn, setWakeOn] = useState(() => wakeStatus().escuchando);
+  const [wakeBusy, setWakeBusy] = useState('');
+  const setWake = async (on: boolean) => {
+    if (!on) {
+      stopWake();
+      setWakeOn(false);
+      await setSetting(db, 'saiky_escucha', '0');
+      return;
+    }
+    let st = wakeStatus();
+    if (!st.modelo) {
+      setWakeBusy('Descargando el oído de Saiky (~40 MB, una sola vez)…');
+      const r = await downloadWakeModel();
+      setWakeBusy('');
+      if (r !== 'listo') return Alert.alert('No se pudo descargar', `${r}. Revisa el internet y vuelve a intentar.`);
+      st = wakeStatus();
+    }
+    const r = startWake();
+    if (r !== 'ok') return Alert.alert('No arrancó', r);
+    setWakeOn(true);
+    await setSetting(db, 'saiky_escucha', '1');
+    if (!st.sobreApps) {
+      Alert.alert(
+        'Un permiso más',
+        'Para que Saiky se abra sola cuando digas «Hola Saiky» con la pantalla en otra app, activa «Mostrar sobre otras apps» para LiveOps. Sin eso, te llega una notificación para tocar.',
+        [{ text: 'Después' }, { text: 'Abrir', onPress: () => openOverlaySettings() }],
+      );
+    }
   };
   const setAutonomyValue = async (on: boolean) => {
     setAutonomy(on);
@@ -179,6 +217,28 @@ export default function AjustesScreen() {
           />
         ))}
       </View>
+
+      <SectionLabel>Hola Saiky (modo escucha)</SectionLabel>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Chip label="Escuchando" selected={wakeOn} onPress={() => void setWake(true)} />
+        <Chip label="Apagado" selected={!wakeOn} onPress={() => void setWake(false)} />
+      </View>
+      <Text style={[T.small, { fontSize: 12 }]}>
+        {wakeBusy ||
+          'Di «Hola Saiky» y se abre escuchando, sin tocar nada. El reconocimiento pasa dentro del celular (Vosk), sin mandar audio a ningún lado. Deja una notificación fija mientras escucha y gasta algo de batería: ideal manejando o con el celular cargando.'}
+      </Text>
+
+      <SectionLabel>Widget de inicio</SectionLabel>
+      <Text style={[T.small, { fontSize: 12 }]}>Tu puntaje del día, lo que falta y un botón para hablarle a Saiky, en la pantalla de inicio.</Text>
+      <Btn
+        label="Agregar widget"
+        variant="ghost"
+        onPress={() => {
+          const r = requestPinWidget();
+          if (r !== 'pedido')
+            Alert.alert('Widget', 'Ponlo a mano: mantén presionado un espacio vacío de la pantalla de inicio → Widgets → LiveOps · Hoy.');
+        }}
+      />
 
       <SectionLabel>Saiky en el panel rápido</SectionLabel>
       <Text style={[T.small, { fontSize: 12 }]}>

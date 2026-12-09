@@ -87,6 +87,82 @@ class NotificationListenerModule : Module() {
      * Crea una alarma en la app Reloj del teléfono (suena aunque LiveOps esté cerrada).
      * days: 1=domingo … 7=sábado (constantes de Calendar); vacío = una sola vez.
      */
+    /**
+     * MagicOS deja el lector "con permiso" pero desconectado (pasa tras actualizar la app o cuando la mata).
+     * Si no está conectado: pide rebind y apaga/prende el componente, que obliga a Android a volver a conectarlo.
+     */
+    Function("ensureConnected") {
+      val ctx = context ?: return@Function "sin_contexto"
+      val enabled = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners")
+        ?.contains(ctx.packageName) == true
+      if (!enabled) return@Function "sin_permiso"
+      if (LifeOpsNotificationService.connected) return@Function "conectado"
+      val cn = ComponentName(ctx, LifeOpsNotificationService::class.java)
+      val pm = ctx.packageManager
+      pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+      pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+      android.service.notification.NotificationListenerService.requestRebind(cn)
+      "reconectando"
+    }
+
+    /** Carpeta de la app que el PC puede leer por USB (/sdcard/Android/data/<paquete>/files). */
+    Function("externalDir") {
+      context?.getExternalFilesDir(null)?.absolutePath ?: ""
+    }
+
+    /** Guarda lo que pinta el widget (JSON: score, word, line, color) y lo refresca. */
+    Function("updateWidget") { json: String ->
+      context?.let { SaikyWidgetProvider.save(it, json) }
+      Unit
+    }
+
+    /** Pide al launcher anclar el widget en la pantalla de inicio (Android 8+; algunos launchers no dejan). */
+    Function("requestPinWidget") {
+      val ctx = context ?: return@Function "sin_contexto"
+      val manager = android.appwidget.AppWidgetManager.getInstance(ctx)
+      if (!manager.isRequestPinAppWidgetSupported) return@Function "no_soportado"
+      manager.requestPinAppWidget(ComponentName(ctx, SaikyWidgetProvider::class.java), null, null)
+      "pedido"
+    }
+
+    // ─── "Hola Saiky" (Vosk) ───────────────────────────────────────────────
+    Function("wakeStatus") {
+      val ctx = context ?: return@Function mapOf("modelo" to false, "escuchando" to false)
+      mapOf(
+        "modelo" to SaikyWakeService.modelReady(ctx),
+        "escuchando" to SaikyWakeService.running,
+        "sobreApps" to Settings.canDrawOverlays(ctx),
+        "error" to SaikyWakeService.lastError,
+      )
+    }
+
+    AsyncFunction("downloadWakeModel") { promise: Promise ->
+      val ctx = context ?: return@AsyncFunction promise.resolve("sin_contexto")
+      Thread { promise.resolve(SaikyWakeService.downloadModel(ctx)) }.start()
+    }
+
+    Function("startWake") {
+      val ctx = context ?: return@Function "sin_contexto"
+      if (!SaikyWakeService.modelReady(ctx)) return@Function "sin_modelo"
+      ctx.startForegroundService(Intent(ctx, SaikyWakeService::class.java))
+      "ok"
+    }
+
+    Function("stopWake") {
+      val ctx = context ?: return@Function Unit
+      ctx.stopService(Intent(ctx, SaikyWakeService::class.java))
+      Unit
+    }
+
+    Function("openOverlaySettings") {
+      val ctx = context ?: return@Function Unit
+      ctx.startActivity(
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}"))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+      Unit
+    }
+
     Function("setAlarm") { hour: Int, minute: Int, label: String, days: List<Int> ->
       val ctx = context ?: return@Function "sin_contexto"
       val intent = Intent(AlarmClock.ACTION_SET_ALARM)

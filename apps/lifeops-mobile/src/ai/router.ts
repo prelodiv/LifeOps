@@ -51,21 +51,31 @@ export const TOOL_TAGS: Record<string, ToolTag[]> = {
   borrar_registro: ['base'],
   recordar: ['base'],
   no_puedo: ['base'],
+  registrar_sueno: ['salud', 'agenda'],
+  consultar_sueno: ['salud', 'agenda'],
+  consultar_pagos_mes: ['plata'],
+  marcar_pago_fijo: ['plata'],
+  crear_pago_fijo: ['plata'],
   poner_alarma: ['telefono', 'agenda'],
   controlar_musica: ['telefono'],
   abrir_spotify: ['telefono'],
   navegar_a: ['telefono'],
+  escribir_whatsapp: ['telefono'],
+  llamar: ['telefono'],
+  datos_semana: ['base'],
+  registro_del_dia: ['base'],
+  guardar_diario: ['base'],
   olvidar: ['base'],
 };
 
 const RULES: [ToolTag, RegExp][] = [
-  ['plata', /\b(plata|pes[oa]s?|mil|lucas?|palos?|millon|pagu[eé]|pago|gast|compr|deud|rappi|falabella|bancolombia|nequi|saldo|tarjeta|cuota|ingreso|sueldo|quincena|presupuesto|banco|transfer|cobr|debo|prest)/],
+  ['plata', /\b(plata|pes[oa]s?|mil|lucas?|palos?|millon|pagu[eé]|pago|gast|compr|deud|rappi|falabella|bancolombia|nequi|saldo|tarjeta|cuota|ingreso|sueldo|quincena|presupuesto|banco|transfer|cobr|debo|prest|internet|servicio|suscrip|arriendo|factura|pagos? del mes|me falta pagar)/],
   ['agenda', /\b(agenda|evento|cita|reuni|recu[eé]rdame|ma[nñ]ana|hoy|semana|hora|rutina|cron[oó]metro|empec[eé]|termin[eé]|sal[ií]|llegu[eé]|despert|levant|dorm|acost|trabajo|casa|lol|genshin|jugu[eé]|estudi)/],
-  ['salud', /\b(com[ií]|almor|desayun|cen[eé]|calor|kcal|gym|gimnasio|entren|pesas|cardio|corr[ií]|peso|kg|grasa|m[uú]sculo|medida|dieta|prote[ií]na|agua|sue[nñ]o|smart ?fit|pasos)/],
+  ['salud', /\b(com[ií]|almor|desayun|cen[eé]|calor|kcal|gym|gimnasio|entren|pesas|cardio|corr[ií]|peso|kg|grasa|m[uú]sculo|medida|dieta|prote[ií]na|agua|sue[nñ]o|dorm|honor|smart ?fit|pasos)/],
   ['coleccion', /\b(pel[ií]cula|peli|serie|anime|libro|juego|videojuego|temporada|cap[ií]tulo|netflix|vi |le[ií] |jugu[eé]|nota|rese[nñ]a|colecci|p[oó]ster|calificaci)/],
   ['metas', /\b(meta|ahorr|moto|jap[oó]n|viaje|vivir solo|objetivo|abon|paso)/],
   ['retos', /\b(reto|racha|hoja de vida|cv|aprend|c[oó]digo|ejercicio de programaci|h[aá]bito|cumpl)/],
-  ['telefono', /\b(cancion|musica|spotify|playlist|pon(me)? (a sonar|musica)|siguiente|anterior|pausa|volumen|alarma|despiertame|maps|ruta|llevame|navega|como llego|direccion|local|gasolinera|cerca)/],
+  ['telefono', /\b(cancion|musica|spotify|playlist|pon(me)? (a sonar|musica)|siguiente|anterior|pausa|volumen|alarma|despiertame|maps|ruta|llevame|navega|como llego|direccion|local|gasolinera|cerca|whats|wasa|guasap|escribele|mandale|mensaje|llama|marcale)/],
   ['ajustes', /\b(l[ií]mite|tope|meta diaria|configur|ajust)/],
 ];
 
@@ -93,6 +103,8 @@ export const AUTO_APPLY = new Set([
   'controlar_musica',
   'abrir_spotify',
   'navegar_a',
+  'registrar_sueno',
+  'guardar_diario',
 ]);
 
 /** Etiquetas para un mensaje. null = no se reconoció nada: se mandan todas las herramientas. */

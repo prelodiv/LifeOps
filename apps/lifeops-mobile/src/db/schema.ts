@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { seedChallengesOnce } from './challenges';
-import { seedBalancesOnce, seedBodyOnce, seedDatabase, seedEventsOnce, seedGoalsOnce, seedLibraryOnce } from './seed';
+import { seedBalancesOnce, seedBodyOnce, seedDatabase, seedEventsOnce, seedGoalsOnce, seedLibraryOnce, seedSleepOnce } from './seed';
 
 // Migraciones versionadas con PRAGMA user_version.
 // Regla: nunca editar una migración ya instalada en el teléfono; agregar la siguiente.
@@ -383,6 +383,40 @@ const MIGRATIONS: string[] = [
     detail TEXT
   );
   `,
+  // v13: noches de sueño (del pantallazo de Honor Health o de los marcadores) y pagos fijos marcados por mes.
+  `
+  CREATE TABLE sleep_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL UNIQUE,          -- día en que se despertó (YYYY-MM-DD)
+    slept_at TEXT,                      -- YYYY-MM-DD HH:MM:SS
+    woke_at TEXT,
+    in_bed_min INTEGER,
+    deep_min INTEGER,
+    light_min INTEGER,
+    rem_min INTEGER,
+    awake_count INTEGER,
+    source TEXT NOT NULL DEFAULT 'honor',
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE TABLE bill_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recurring_id INTEGER NOT NULL REFERENCES recurring(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,                -- YYYY-MM
+    paid_at TEXT NOT NULL,
+    amount_minor INTEGER,
+    UNIQUE (recurring_id, month)
+  );
+  `,
+  // v14: diario — lo que Deivid cuenta de su día en el resumen de las 9 p. m.
+  `
+  CREATE TABLE day_journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL UNIQUE,
+    text TEXT NOT NULL,
+    mood TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  `,
 ];
 
 export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
@@ -406,4 +440,5 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
   await seedLibraryOnce(db);
   await seedChallengesOnce(db);
   await seedBalancesOnce(db);
+  await seedSleepOnce(db);
 }

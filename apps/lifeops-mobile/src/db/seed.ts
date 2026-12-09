@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { upsertSleep } from './sleep';
+
 import { seedData } from './seed-data.private';
 
 /** Carga los datos iniciales una sola vez, cuando la base se crea por primera vez. */
@@ -56,6 +58,15 @@ export async function seedBalancesOnce(db: SQLiteDatabase): Promise<void> {
     const b = seedData.balances!;
     if (b.account != null) await db.runAsync('UPDATE accounts SET balance = ? WHERE id = (SELECT id FROM accounts ORDER BY id LIMIT 1)', b.account);
     for (const d of b.debts ?? []) {
+      if (d.interestNote) {
+        await db.runAsync(
+          `UPDATE debts SET interest_note = ? WHERE id = (SELECT id FROM debts WHERE closed_at IS NULL AND (lower(name) = lower(?) OR lower(creditor) LIKE '%' || lower(?) || '%') ORDER BY id LIMIT 1)`,
+          d.interestNote,
+          d.name,
+          d.name,
+        );
+      }
+      if (d.balance == null) continue;
       await db.runAsync(
         `UPDATE debts SET balance = ?, original_amount = MAX(original_amount, ?)
          WHERE id = (SELECT id FROM debts WHERE closed_at IS NULL AND (lower(name) = lower(?) OR lower(creditor) LIKE '%' || lower(?) || '%') ORDER BY id LIMIT 1)`,
@@ -70,6 +81,27 @@ export async function seedBalancesOnce(db: SQLiteDatabase): Promise<void> {
       batch,
     );
   });
+}
+
+/** Noches de sueño de los pantallazos de Honor Health. Una vez por lote. */
+export async function seedSleepOnce(db: SQLiteDatabase): Promise<void> {
+  const batch = seedData.sleepBatch;
+  if (!batch || !seedData.sleep) return;
+  const done = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'seeded_sleep'");
+  if (done?.value === batch) return;
+  for (const n of seedData.sleep) {
+    await upsertSleep(db, {
+      date: n.date,
+      sleptAt: n.sleptAt,
+      wokeAt: n.wokeAt,
+      inBedMin: n.inBedMin,
+      deepMin: n.deepMin ?? null,
+      lightMin: n.lightMin ?? null,
+      remMin: n.remMin ?? null,
+      awakeCount: n.awakeCount ?? null,
+    });
+  }
+  await db.runAsync("INSERT INTO settings (key, value) VALUES ('seeded_sleep', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", batch);
 }
 
 export async function seedEventsOnce(db: SQLiteDatabase): Promise<void> {

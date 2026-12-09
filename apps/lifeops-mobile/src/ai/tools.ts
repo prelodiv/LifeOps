@@ -86,6 +86,14 @@ import {
   type ChallengePeriod,
 } from '@/db/challenges';
 import { ACTIVITY_LABEL, type Debt, type DebtKind } from '@/db/types';
+import { addRecurring, currentMonth, findRecurring, getMonthBills, setBillPaid } from '@/db/bills';
+import { getSleepLogs, hm, summarizeSleep, upsertSleep } from '@/db/sleep';
+
+import { weekNumbers } from '@/domain/week-review';
+
+import { getDayRecord, saveJournal } from '@/db/journal';
+
+import { findPhone } from './contacts';
 import { addGap, addMemory, deleteMemory } from './memory';
 import { EXERCISES, exerciseKcalFor, type Intensity } from '@/domain/calories';
 import { findFoods } from '@/domain/foods';
@@ -894,6 +902,133 @@ export const TOOLS: ToolDef[] = [
       return { ok: true };
     },
   },
+  // ─── Sueño (pantallazo de Honor Health) y pagos del mes ─────────────────────
+  {
+    name: 'registrar_sueno',
+    description:
+      'Guarda una noche de sueño. Úsala cuando mande el pantallazo de "Dormir" de Honor Health (o diga a qué hora se durmió y despertó). Lee: fecha del día en que despertó, hora en que se quedó dormido, hora en que despertó, tiempo en cama, minutos de sueño profundo, liviano y REM, y veces que despertó.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fecha: { type: 'string', description: 'YYYY-MM-DD del día en que despertó.' },
+        dormido: { type: 'string', description: 'HH:MM en que se quedó dormido.' },
+        desperto: { type: 'string', description: 'HH:MM en que despertó.' },
+        en_cama_min: { type: 'number', description: 'Tiempo en cama en minutos (5 h 27 min = 327).' },
+        profundo_min: { type: 'number', description: 'Sueño profundo en minutos.' },
+        liviano_min: { type: 'number', description: 'Sueño liviano/ligero en minutos.' },
+        rem_min: { type: 'number', description: 'Sueño REM en minutos.' },
+        despertares: { type: 'number', description: 'Veces que despertó.' },
+      },
+      required: ['fecha'],
+    },
+    writes: true,
+    summarize: (a) => `Sueño ${a.fecha}: ${a.dormido ?? '?'} → ${a.desperto ?? '?'}${a.en_cama_min ? ` (${hm(Number(a.en_cama_min))})` : ''}`,
+    run: async (db, a) => {
+      const log = await upsertSleep(db, {
+        date: date(a, 'fecha'),
+        sleptAt: time(a, 'dormido'),
+        wokeAt: time(a, 'desperto'),
+        inBedMin: num(a, 'en_cama_min'),
+        deepMin: num(a, 'profundo_min'),
+        lightMin: num(a, 'liviano_min'),
+        remMin: num(a, 'rem_min'),
+        awakeCount: num(a, 'despertares'),
+      });
+      const s = summarizeSleep(await getSleepLogs(db, 7));
+      return { guardado: log, promedio_7_dias: hm(s.avgMin), noches_menos_de_6h: s.under6 };
+    },
+  },
+  {
+    name: 'consultar_sueno',
+    description: 'Noches de sueño guardadas y promedios (duración, hora de acostarse y de despertar, % de sueño profundo, noches con menos de 6 h).',
+    parameters: { type: 'object', properties: { dias: { type: 'number', description: 'Cuántos días hacia atrás (por defecto 14).' } }, required: [] },
+    writes: false,
+    summarize: () => 'Consultar sueño',
+    run: async (db, a) => {
+      const logs = await getSleepLogs(db, num(a, 'dias') ?? 14);
+      const s = summarizeSleep(logs);
+      return {
+        resumen: { ...s, promedio: hm(s.avgMin) },
+        noches: logs.map((l) => ({ fecha: l.date, dormido: l.slept_at?.slice(11, 16), desperto: l.woke_at?.slice(11, 16), en_cama: hm(l.in_bed_min), profundo_min: l.deep_min, rem_min: l.rem_min })),
+      };
+    },
+  },
+  {
+    name: 'consultar_pagos_mes',
+    description: 'Lista de pagos del mes (fijos como internet, gym, servicios, suscripciones, y cuotas de deudas) con cuáles ya pagó y cuánto falta. Úsala para "¿qué me falta pagar?" o para preguntarle si ya pagó algo.',
+    parameters: { type: 'object', properties: { mes: { type: 'string', description: 'YYYY-MM. Por defecto el actual.' } }, required: [] },
+    writes: false,
+    summarize: (a) => `Pagos de ${a.mes ?? 'este mes'}`,
+    run: async (db, a) => {
+      const month = str(a, 'mes', false) ?? currentMonth();
+      const bills = await getMonthBills(db, month);
+      const pend = bills.filter((b) => !b.paid);
+      return {
+        mes: month,
+        pagados: bills.filter((b) => b.paid).map((b) => b.name),
+        pendientes: pend.map((b) => ({ nombre: b.name, monto: b.amountMinor, moneda: b.currency, dia: b.day, variable: b.variable })),
+        total_pendiente_cop: pend.filter((b) => b.currency === 'COP').reduce((x, b) => x + b.amountMinor, 0),
+      };
+    },
+  },
+  {
+    name: 'marcar_pago_fijo',
+    description: 'Marca un pago fijo del mes como pagado (o lo desmarca). Solo marca la lista; si además quiere registrar el gasto, usa registrar_gasto. Las cuotas de deudas se marcan solas al registrar el pago con pago_deuda.',
+    parameters: {
+      type: 'object',
+      properties: {
+        nombre: { type: 'string', description: 'Nombre aproximado: internet, gym, agua, parqueadero...' },
+        pagado: { type: 'boolean', description: 'true = pagado, false = desmarcar.' },
+        mes: { type: 'string', description: 'YYYY-MM. Por defecto el actual.' },
+        monto: { type: 'number', description: 'Lo que pagó de verdad, si fue distinto (pesos).' },
+      },
+      required: ['nombre'],
+    },
+    writes: true,
+    summarize: (a) => `${a.pagado === false ? 'Desmarcar' : 'Pagado'}: ${a.nombre}`,
+    run: async (db, a) => {
+      const r = await findRecurring(db, str(a, 'nombre')!);
+      if (!r) throw new ToolArgError(`No encontré el pago fijo "${a.nombre}". Usa consultar_pagos_mes para ver los nombres o crear_pago_fijo.`);
+      await setBillPaid(db, r.id, str(a, 'mes', false) ?? currentMonth(), a.pagado !== false, num(a, 'monto'));
+      return { ok: true, pago: r.name };
+    },
+  },
+  {
+    name: 'crear_pago_fijo',
+    description: 'Agrega un pago que se repite (servicio, suscripción, arriendo, gym) a la lista mensual.',
+    parameters: {
+      type: 'object',
+      properties: {
+        nombre: { type: 'string', description: 'Nombre.' },
+        monto: { type: 'number', description: 'Monto en pesos (o en dólares si moneda = USD).' },
+        moneda: { type: 'string', enum: ['COP', 'USD'], description: 'Por defecto COP.' },
+        dia: { type: 'number', description: 'Día del mes en que se paga.' },
+        cada_meses: { type: 'number', description: 'Cada cuántos meses (por defecto 1).' },
+        variable: { type: 'boolean', description: 'true si el monto cambia cada mes (agua, luz).' },
+        categoria: { type: 'string', description: 'servicios, suscripciones, salud, transporte, vivienda...' },
+        pagar_con: { type: 'string', description: 'bancolombia, tarjeta, falabella, efectivo. Por defecto bancolombia.' },
+      },
+      required: ['nombre', 'monto'],
+    },
+    writes: true,
+    summarize: (a) => `Pago fijo: ${a.nombre} ${a.monto}${a.moneda === 'USD' ? ' USD' : ''}${a.dia ? ` · día ${a.dia}` : ''}`,
+    run: async (db, a) => {
+      const currency = a.moneda === 'USD' ? 'USD' : 'COP';
+      const amount = num(a, 'monto') ?? 0;
+      return {
+        id: await addRecurring(db, {
+          name: str(a, 'nombre')!,
+          amountMinor: currency === 'USD' ? Math.round(amount * 100) : Math.round(amount),
+          currency,
+          day: num(a, 'dia'),
+          everyMonths: num(a, 'cada_meses') ?? 1,
+          variable: a.variable === true,
+          category: str(a, 'categoria', false),
+          payWith: str(a, 'pagar_con', false) ?? 'bancolombia',
+        }),
+      };
+    },
+  },
   // ─── Teléfono: alarmas, música, Spotify, Maps ───────────────────────────────
   {
     name: 'poner_alarma',
@@ -990,6 +1125,75 @@ export const TOOLS: ToolDef[] = [
       } catch {
         await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`);
       }
+      return { ok: true };
+    },
+  },
+  {
+    name: 'escribir_whatsapp',
+    description:
+      'Abre WhatsApp con el mensaje ya escrito para un contacto de su agenda ("escríbele a Steven que voy tarde"). WhatsApp no deja que otra app envíe sola: queda listo y él toca enviar. Escribe el mensaje como lo diría él, en primera persona.',
+    parameters: {
+      type: 'object',
+      properties: {
+        contacto: { type: 'string', description: 'Nombre como lo tiene guardado (o un número).' },
+        mensaje: { type: 'string', description: 'Texto del mensaje.' },
+      },
+      required: ['contacto', 'mensaje'],
+    },
+    writes: true,
+    summarize: (a) => `WhatsApp a ${a.contacto}: "${String(a.mensaje).slice(0, 60)}"`,
+    run: async (_db, a) => {
+      const c = await findPhone(str(a, 'contacto')!);
+      await Linking.openURL(`https://wa.me/${c.number}?text=${encodeURIComponent(str(a, 'mensaje')!)}`);
+      return { ok: true, para: c.name };
+    },
+  },
+  {
+    name: 'llamar',
+    description: 'Abre el marcador con el número de un contacto listo para llamar (él toca el botón verde).',
+    parameters: { type: 'object', properties: { contacto: { type: 'string', description: 'Nombre o número.' } }, required: ['contacto'] },
+    writes: true,
+    summarize: (a) => `Llamar a ${a.contacto}`,
+    run: async (_db, a) => {
+      const c = await findPhone(str(a, 'contacto')!);
+      await Linking.openURL(`tel:+${c.number}`);
+      return { ok: true, a: c.name };
+    },
+  },
+  {
+    name: 'datos_semana',
+    description:
+      'Números de la semana (lunes a hoy) contra la anterior: gasto por categoría, días de gym, sueño, comidas, despertares y retos. Úsala para el análisis semanal y para "¿cómo voy esta semana?".',
+    parameters: { type: 'object', properties: {}, required: [] },
+    writes: false,
+    summarize: () => 'Datos de la semana',
+    run: (db) => weekNumbers(db),
+  },
+  {
+    name: 'registro_del_dia',
+    description:
+      'Todo lo que ya quedó guardado en una fecha: marcadores (levantada, gym, trabajo, casa), comidas, actividades y ejercicio, plata, agenda, retos, sueño y el diario. ÚSALA PRIMERO en el resumen del día, para no duplicar y para agregar solo lo que falta.',
+    parameters: { type: 'object', properties: { fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' } }, required: [] },
+    writes: false,
+    summarize: (a) => `Registro del ${a.fecha ?? 'día'}`,
+    run: (db, a) => getDayRecord(db, str(a, 'fecha', false) ?? toDateKey(new Date())),
+  },
+  {
+    name: 'guardar_diario',
+    description: 'Guarda el resumen del día en el diario (lo que contó, en limpio y en primera persona) y cómo se sintió. Úsala al final del resumen del día.',
+    parameters: {
+      type: 'object',
+      properties: {
+        texto: { type: 'string', description: 'Resumen del día en limpio, en orden, primera persona.' },
+        animo: { type: 'string', description: 'Cómo se sintió, si lo dijo.', enum: ['feliz', 'bien', 'normal', 'cansado', 'estresado', 'triste'] },
+        fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto hoy.' },
+      },
+      required: ['texto'],
+    },
+    writes: true,
+    summarize: (a) => `Diario: "${String(a.texto).slice(0, 60)}…"`,
+    run: async (db, a) => {
+      await saveJournal(db, str(a, 'fecha', false) ?? toDateKey(new Date()), str(a, 'texto')!, str(a, 'animo', false));
       return { ok: true };
     },
   },

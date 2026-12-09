@@ -1,8 +1,14 @@
 package expo.modules.notificationlistener
 
+import android.app.ActivityManager
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
@@ -23,11 +29,13 @@ class LifeOpsNotificationService : NotificationListenerService() {
    */
   override fun onListenerDisconnected() {
     super.onListenerDisconnected()
+    connected = false
     requestRebind(ComponentName(this, LifeOpsNotificationService::class.java))
   }
 
   override fun onListenerConnected() {
     super.onListenerConnected()
+    connected = true
     // Marca de vida: la app puede mostrar cuándo se conectó el lector por última vez.
     applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
       .edit().putLong("connected_at", System.currentTimeMillis()).apply()
@@ -60,9 +68,43 @@ class LifeOpsNotificationService : NotificationListenerService() {
 
     enqueue(applicationContext, item)
     NotificationListenerModule.emit(item)
+    // Con la app cerrada nadie lo ve hasta abrirla: se avisa para que sepas que sí lo leyó.
+    if (!appInForeground()) notifyDetected(applicationContext, title, text)
+  }
+
+  private fun appInForeground(): Boolean {
+    val info = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(info)
+    return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
   }
 
   companion object {
+    /** true mientras Android tiene el lector conectado (mismo proceso que la app). */
+    @Volatile
+    var connected = false
+
+    private const val CHANNEL = "movimientos"
+
+    /** "Saiky vio: Compra por $50.000 en ..." → al tocar abre Por confirmar. */
+    fun notifyDetected(context: Context, title: String, text: String) {
+      val nm = context.getSystemService(NotificationManager::class.java) ?: return
+      if (!nm.areNotificationsEnabled()) return
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Movimientos detectados", NotificationManager.IMPORTANCE_DEFAULT))
+      val open = Intent(Intent.ACTION_VIEW, Uri.parse("liveops://cartera/confirmar"))
+        .setPackage(context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      val pending = PendingIntent.getActivity(context, 7, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+      val n = Notification.Builder(context, CHANNEL)
+        .setSmallIcon(R.drawable.ic_saiky_tile)
+        .setContentTitle("Saiky vio un movimiento")
+        .setContentText("$title $text".trim().take(140))
+        .setStyle(Notification.BigTextStyle().bigText("$title $text".trim().take(300) + " · Toca para confirmarlo."))
+        .setContentIntent(pending)
+        .setAutoCancel(true)
+        .build()
+      nm.notify(CHANNEL, (System.currentTimeMillis() % 100000).toInt(), n)
+    }
+
     private const val PREFS = "lifeops_notifications"
     private const val QUEUE_KEY = "queue"
     private const val MAX_QUEUE = 500

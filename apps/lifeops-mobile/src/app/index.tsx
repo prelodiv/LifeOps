@@ -14,6 +14,7 @@ import {
   getStatsRaw,
   toDateKey,
 } from '@/db/repo';
+import { computeDayScore, scoreWord } from '@/domain/day-score';
 import { formatCop } from '@/domain/money';
 import { baseMetrics, levelFromXp, titleFor, totalXp } from '@/domain/rpg';
 import { formatShortDate } from '@/domain/schedule';
@@ -33,8 +34,10 @@ async function loadMenu(db: SQLiteDatabase) {
     getStatsRaw(db),
     getGoals(db),
   ]);
+  const dayScore = (await computeDayScore(db, now).catch(() => null))?.score ?? null;
   const level = levelFromXp(totalXp(raw, baseMetrics(raw)));
   return {
+    dayScore,
     level,
     myDebt: debts.filter((d) => d.payer === 'me').reduce((s, d) => s + d.balance, 0),
     pending,
@@ -67,6 +70,13 @@ export default function MainMenu() {
   const today = new Date();
 
   const items: ModuleItem[] = [
+    {
+      key: 'hoy',
+      title: 'Hoy',
+      sub: data?.dayScore != null ? `${data.dayScore}/100 · ${scoreWord(data.dayScore)}` : 'Tu día en un número',
+      icon: 'today-outline',
+      href: '/hoy',
+    },
     {
       key: 'cartera',
       title: 'Cartera',

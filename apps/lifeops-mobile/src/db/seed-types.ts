@@ -73,5 +73,8 @@ export interface SeedData {
   }[];
   /** Ajuste de saldos que Deivid pide a mano: se aplica UNA vez por lote (no es un pago ni un gasto). */
   balancesBatch?: string;
-  balances?: { account?: number; debts?: { name: string; balance: number }[] };
+  balances?: { account?: number; debts?: { name: string; balance?: number; interestNote?: string }[] };
+  /** Noches leídas de Honor Health (una vez por lote). */
+  sleepBatch?: string;
+  sleep?: { date: string; sleptAt: string; wokeAt: string; inBedMin: number; deepMin?: number; lightMin?: number; remMin?: number; awakeCount?: number }[];
 }

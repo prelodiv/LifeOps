@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { migrateDbIfNeeded } from '@/db/schema';
 import { AchievementWatch } from '@/notifications/achievement-watch';
 import { DailyJobs } from '@/notifications/daily-jobs';
+import { OpenOnTap } from '@/notifications/open-on-tap';
 import { NotificationSync } from '@/notifications/sync';
 import { C } from '@/ui/theme';
 
@@ -32,6 +33,7 @@ export default function RootLayout() {
         <HideSplash />
         <NotificationSync />
         <DailyJobs />
+        <OpenOnTap />
         <AchievementWatch />
         <Stack
           screenOptions={{

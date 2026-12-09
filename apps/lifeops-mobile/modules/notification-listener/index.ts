@@ -12,6 +12,15 @@ interface NotificationListenerNative {
   hasPermission(): boolean;
   openPermissionSettings(): void;
   drain(): Promise<RawNotificationEvent[]>;
+  ensureConnected?(): string;
+  externalDir?(): string;
+  updateWidget?(json: string): void;
+  wakeStatus?(): WakeStatus;
+  downloadWakeModel?(): Promise<string>;
+  startWake?(): string;
+  stopWake?(): void;
+  openOverlaySettings?(): void;
+  requestPinWidget?(): string;
   setAlarm?(hour: number, minute: number, label: string, days: number[]): string;
   mediaControl?(action: string): { ok: boolean; error?: string; app?: string; cancion?: string | null; artista?: string | null };
   requestSaikyTile?(): Promise<'agregado' | 'ya_estaba' | 'rechazado' | 'no_soportado' | 'error'>;
@@ -29,6 +38,33 @@ export const openPermissionSettings = (): void => native?.openPermissionSettings
 
 /** Pide agregar el botón "Saiky" al panel rápido (Android 13+). */
 export const requestSaikyTile = async () => (native?.requestSaikyTile ? native.requestSaikyTile() : 'no_soportado');
+
+/** Reconecta el lector si Android lo dejó mudo. conectado | reconectando | sin_permiso. */
+export const ensureConnected = () => (native?.ensureConnected ? native.ensureConnected() : 'no_soportado');
+
+export interface WakeStatus {
+  modelo: boolean;
+  escuchando: boolean;
+  sobreApps?: boolean;
+  error?: string | null;
+}
+
+/** "Hola Saiky" (Vosk): estado, descarga del modelo, prender y apagar. */
+export const wakeStatus = (): WakeStatus => (native?.wakeStatus ? native.wakeStatus() : { modelo: false, escuchando: false });
+export const downloadWakeModel = async () => (native?.downloadWakeModel ? native.downloadWakeModel() : 'no_soportado');
+export const startWake = () => (native?.startWake ? native.startWake() : 'no_soportado');
+export const stopWake = () => native?.stopWake?.();
+export const openOverlaySettings = () => native?.openOverlaySettings?.();
+
+/** Lo que muestra el widget de inicio. */
+export const updateWidget = (data: { score: number | null; word: string; line: string; color: string }) =>
+  native?.updateWidget?.(JSON.stringify(data));
+
+/** Pide anclar el widget en la pantalla de inicio. pedido | no_soportado. */
+export const requestPinWidget = () => (native?.requestPinWidget ? native.requestPinWidget() : 'no_soportado');
+
+/** Carpeta que el PC puede leer por USB; vacío si no hay. */
+export const externalDir = () => (native?.externalDir ? native.externalDir() : '');
 
 /** Alarma en la app Reloj. days: 1=domingo … 7=sábado; vacío = una vez. */
 export const setAlarm = (hour: number, minute: number, label: string, days: number[] = []) =>

@@ -13,3 +13,8 @@ android {
     versionName '0.1.0'
   }
 }
+
+dependencies {
+  // Reconocimiento de voz dentro del celular para "Hola Saiky" (trae JNA como aar).
+  implementation 'com.alphacephei:vosk-android:0.3.75'
+}
