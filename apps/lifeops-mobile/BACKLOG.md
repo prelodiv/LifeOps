@@ -99,7 +99,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
 - [x] (3 dic) **Saiky 1.0**: nombre Saiky; fase 1 de observabilidad (trazas, Laboratorio en el menú, feedback implícito, Power up/down cada 3–4 acciones, revisión cada 7–8)
 - [ ] RAG con embeddings sobre mis datos (plan, reseñas, metas, notas)
 - [x] (3 dic) Botón de Saiky en el panel rápido (abre escuchando)
-- [ ] "Hola Saiky": palabra de activación (Vosk; Picovoice dejó de ser gratis)
+- [x] (8 dic) "Hola Saiky": palabra de activación (Vosk; Picovoice dejó de ser gratis)
 - [x] (3 dic) Comandos rápidos sin IA: "me levanté a las 4 y media", "llegué al trabajo", "me fui a dormir a las 10" → marcador al instante
 - [x] (8 dic) **Saiky hace TODO lo de la app** (pedido 3 dic). Revisión del 3 dic — acciones de la app que Saiky todavía no tiene:
   - Deudas: crear deuda nueva (`createDebt`), borrar deuda
@@ -126,7 +126,7 @@ Al terminar algo, se marca con `[x]` y la fecha.
   - Hoy solo con la foto se pasa mucho: ese ejemplo dio 350 kcal y eran ~197
   - Idea técnica: primero buscar cada cosa en la tabla local (`buscar_calorias` / productos de marca), y la foto solo para porciones de lo que no esté
 - [x] (3 dic) Mandar fotos en el chat (plato, máquina del gym, captura de Honor Health) y que la IA las interprete
-- [ ] Leer capturas de Honor Health con IA (calorías quemadas, sueño, pasos) mientras no haya integración directa
+- [x] (8 dic) Leer capturas de Honor Health: sueño listo. Falta: calorías quemadas y pasos
 - [ ] Estado del sueño con caritas de ánimo (feliz, cansado, triste…) y estadística de sueño + ánimo
 - [ ] Coach de ejercicio y dieta: plan del día sugerido por la IA según peso, meta y lo que ya comió
 - [ ] Registro de rutina de gym por voz: "hice pierna: sentadilla 4x10 con 60 kg…"
@@ -146,8 +146,7 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 - [ ] Exportar todas las reseñas juntas para el blog
 
 ### Cartera
-- [ ] Ajustar reglas del lector con notificaciones reales de Bancolombia, Rappi y Falabella
-- [ ] Tasa de interés real de Rappi y proyección de cuándo termina cada deuda
+- [x] (8 dic) Tasa de interés real de Rappi (la proyección quedó arriba como pendiente)
 
 ### IA
 - [ ] Que la IA lea notificaciones y proponga eventos para la agenda
@@ -162,4 +161,4 @@ Investigado el 26 nov 2026: según un integrador (Sahha), Honor Health **no escr
 
 ### Técnico
 - [ ] Decidir lenguaje del backend: Java (Spring Boot) o .NET
-- [ ] Primer commit del proyecto móvil (sin datos privados)
+- [x] Primer commit del proyecto móvil (sin datos privados)
